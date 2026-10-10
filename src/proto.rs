@@ -1,0 +1,93 @@
+//! Wire protocol between `pkc` commands and the agent daemon (one JSON object per line).
+
+use serde::{Deserialize, Serialize};
+
+use crate::vault::EntryInfo;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "purpose", rename_all = "snake_case")]
+pub enum Purpose {
+    /// Inject into a child process started by `pkc run`.
+    Run { program: String },
+    /// Send in an HTTP request made by `pkc http`.
+    Http { host: String },
+    /// Print a current TOTP code.
+    Totp,
+    /// Print the secret itself. Allowed for entries marked `pkc.reveal=true`, or with the master password.
+    Reveal { master_password: Option<String> },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewEntry {
+    pub path: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub generate: Option<usize>,
+    pub url: Option<String>,
+    pub notes: Option<String>,
+    pub otp: Option<String>,
+    pub fields: Vec<(String, String, bool)>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Request {
+    Status,
+    List {
+        filter: Option<String>,
+    },
+    Show {
+        entry: String,
+    },
+    Resolve {
+        refs: Vec<String>,
+        purpose: Purpose,
+    },
+    Upsert {
+        entry: NewEntry,
+    },
+    Remove {
+        entry: String,
+    },
+    Attach {
+        entry: String,
+        name: String,
+        data_b64: String,
+    },
+    Sync,
+    Lock,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Status {
+    pub vault: String,
+    pub pubky: Option<String>,
+    pub homeserver: String,
+    pub remote_path: String,
+    pub entries: usize,
+    pub idle_lock_in_secs: u64,
+    pub last_sync: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Response {
+    Ok {
+        message: String,
+    },
+    Status(Status),
+    Entries {
+        entries: Vec<EntryInfo>,
+    },
+    Entry {
+        entry: EntryInfo,
+    },
+    /// Base64 values, in the same order as the requested refs.
+    Secrets {
+        values: Vec<String>,
+    },
+    Error {
+        message: String,
+    },
+}

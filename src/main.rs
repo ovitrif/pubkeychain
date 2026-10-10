@@ -1,0 +1,907 @@
+use std::io::IsTerminal;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
+use base64::Engine as _;
+use clap::{Args, Parser, Subcommand};
+use pubkeychain::config::{self, Config, IdentityKind};
+use pubkeychain::onboard::{self, IdentityChoice, VaultChoice};
+use pubkeychain::proto::{NewEntry, Purpose, Request, Response};
+use pubkeychain::unlock::{self, PasswordSource};
+use pubkeychain::{daemon, identity, mcp, ops, secrets, sync, tui, vault};
+use zeroize::Zeroizing;
+
+#[derive(Parser)]
+#[command(
+    name = "pkc",
+    version,
+    about = "pubkeychain: a KeePass (KDBX) keychain synced over Pubky that lets agents use secrets without seeing them",
+    after_help = "Start with `pkc setup`. Secret references look like `Group/Title` (password) or `Group/Title#field`."
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Args, Clone, Default)]
+struct PasswordArgs {
+    /// Read the master password from the first line of stdin
+    #[arg(long, conflicts_with = "password_file")]
+    password_stdin: bool,
+    /// Read the master password from a file (owner-only permissions recommended)
+    #[arg(long)]
+    password_file: Option<PathBuf>,
+}
+
+impl PasswordArgs {
+    fn source(&self) -> PasswordSource {
+        if self.password_stdin {
+            PasswordSource::Stdin
+        } else if let Some(p) = &self.password_file {
+            PasswordSource::File(p.clone())
+        } else {
+            PasswordSource::Prompt
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Interactive setup tutorial (terminal UI)
+    Setup,
+    /// Non-interactive setup (for scripts and headless machines)
+    Init {
+        /// Homeserver: staging (default), production, testnet, or a homeserver public key
+        #[arg(long, default_value = "staging")]
+        homeserver: String,
+        /// Local vault path (default: $PKC_HOME/vault.kdbx)
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        /// Import an existing .kdbx instead of creating a new one
+        #[arg(long)]
+        import: Option<PathBuf>,
+        /// KeePass key file used together with the master password
+        #[arg(long)]
+        keyfile: Option<PathBuf>,
+        /// Create a new pubky identity
+        #[arg(long, conflicts_with_all = ["phrase_stdin", "recovery_file"])]
+        new_identity: bool,
+        /// Restore the identity from a recovery phrase read from stdin (after the password line if --password-stdin)
+        #[arg(long)]
+        phrase_stdin: bool,
+        /// Restore the identity from an encrypted .pkarr recovery file (passphrase from PKC_RECOVERY_PASSPHRASE or prompt)
+        #[arg(long)]
+        recovery_file: Option<PathBuf>,
+        /// Homeserver invite / signup code
+        #[arg(long)]
+        invite: Option<String>,
+        /// Use a local pubky testnet
+        #[arg(long)]
+        testnet: bool,
+        /// Skip the homeserver (local vault only)
+        #[arg(long)]
+        offline: bool,
+        /// Print the new identity's recovery phrase (otherwise view it later with `pkc identity phrase`)
+        #[arg(long)]
+        show_phrase: bool,
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+    /// Sign in with Pubky Ring (scan a QR code); this machine gets a session, not your secret key
+    Login {
+        /// Sign up a new account on the configured homeserver with this invite code
+        #[arg(long)]
+        invite: Option<String>,
+        /// Homeserver for a first-time login (staging, production, or key)
+        #[arg(long)]
+        homeserver: Option<String>,
+        #[arg(long)]
+        testnet: bool,
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+    /// Unlock the vault and start the local agent that serves `run`, `http`, `totp` and `mcp`
+    Unlock {
+        /// Lock automatically after this much inactivity (e.g. 30m, 8h, 2d)
+        #[arg(long)]
+        ttl: Option<String>,
+        /// Remember the master password in the OS keychain / owner-only file so agents can unlock headless
+        #[arg(long)]
+        remember: bool,
+        /// Run the agent in the foreground (for systemd/launchd)
+        #[arg(long)]
+        foreground: bool,
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+    /// Lock the vault (stop the agent)
+    Lock {
+        /// Also forget a remembered master password
+        #[arg(long)]
+        forget: bool,
+    },
+    /// Show agent, identity and sync status
+    Status,
+    /// List entries (no secret values)
+    #[command(alias = "list")]
+    Ls {
+        filter: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show an entry's metadata (no secret values)
+    Show { entry: String },
+    /// Print a secret. Requires the master password unless the entry has `pkc.reveal=true`
+    Get {
+        /// Secret reference, e.g. `Sites/GitHub` or `Sites/GitHub#username`
+        reference: String,
+        /// Confirm with the master password
+        #[arg(long)]
+        reveal: bool,
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+    /// Add or update an entry
+    #[command(alias = "set")]
+    Add {
+        /// Entry path, e.g. `Dev/GitHub`
+        path: String,
+        #[arg(long, short)]
+        username: Option<String>,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        notes: Option<String>,
+        /// Generate a random password of this length
+        #[arg(long, value_name = "LEN", num_args = 0..=1, default_missing_value = "24")]
+        generate: Option<usize>,
+        /// Read the entry password from stdin
+        #[arg(long)]
+        secret_stdin: bool,
+        /// Prompt for the entry password
+        #[arg(long)]
+        prompt: bool,
+        /// TOTP: an otpauth:// URI or a base32 secret
+        #[arg(long)]
+        otp: Option<String>,
+        /// Custom field `name=value` (repeatable)
+        #[arg(long = "field", value_name = "NAME=VALUE")]
+        fields: Vec<String>,
+        /// Protected custom field `name=value`, e.g. an API token (repeatable)
+        #[arg(long = "secret-field", value_name = "NAME=VALUE")]
+        secret_fields: Vec<String>,
+        /// Protected custom field whose value is read from stdin
+        #[arg(long, value_name = "NAME")]
+        secret_field_stdin: Option<String>,
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// Only allow these commands to receive this entry's secrets (comma-separated)
+        #[arg(long)]
+        cmds: Option<String>,
+        /// Only allow these hosts to receive this entry's secrets via `pkc http` (comma-separated, `*.x` ok)
+        #[arg(long)]
+        hosts: Option<String>,
+        /// Allow `pkc get` to print this entry without the master password
+        #[arg(long)]
+        revealable: bool,
+    },
+    /// Remove an entry
+    Rm { entry: String },
+    /// Attach a file to an entry
+    Attach {
+        entry: String,
+        file: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Run a command with secrets injected; secret values are redacted from its output
+    Run {
+        /// `NAME=ref`: set environment variable NAME to the secret (repeatable)
+        #[arg(long = "env", short = 'e', value_name = "NAME=REF")]
+        env: Vec<String>,
+        /// Write this secret to the command's stdin
+        #[arg(long, value_name = "REF")]
+        stdin: Option<String>,
+        /// Command and arguments; `{{ref}}` placeholders in arguments are substituted
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// HTTPS request with `{{ref}}` placeholders in URL, headers and body; response is redacted
+    Http {
+        url: String,
+        #[arg(short = 'X', long, default_value = "GET")]
+        method: String,
+        #[arg(short = 'H', long = "header")]
+        headers: Vec<String>,
+        #[arg(short = 'd', long = "data")]
+        body: Option<String>,
+        /// Print status line and response headers
+        #[arg(short = 'i', long)]
+        include: bool,
+    },
+    /// Print the current TOTP code of an entry
+    Totp { entry: String },
+    /// Sync the vault with the homeserver now
+    Sync,
+    /// MCP server on stdio, for Cursor, Claude Code, Codex and other agents
+    Mcp,
+    /// Identity tools
+    Identity {
+        #[command(subcommand)]
+        cmd: IdentityCmd,
+    },
+    /// Show or change configuration
+    Config {
+        #[command(subcommand)]
+        cmd: ConfigCmd,
+    },
+    /// Generate a random password (printed; not stored)
+    Generate {
+        #[arg(default_value_t = 24)]
+        length: usize,
+    },
+    #[command(hide = true)]
+    Daemon {
+        #[arg(long)]
+        ttl_secs: u64,
+    },
+}
+
+#[derive(Subcommand)]
+enum IdentityCmd {
+    /// Show this machine's pubky
+    Show,
+    /// Print the 12-word recovery phrase (asks for the master password)
+    Phrase {
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+    /// Write an encrypted .pkarr recovery file (importable in Pubky Ring)
+    ExportFile {
+        out: PathBuf,
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    Show,
+    /// Set a key: homeserver, remote_path, vault_path, keyfile, auto_sync, unlock_ttl, allow_totp, bind_to_entry_host
+    Set {
+        key: String,
+        value: String,
+    },
+}
+
+fn parse_kv(s: &str) -> Result<(String, String)> {
+    let (k, v) = s
+        .split_once('=')
+        .ok_or_else(|| anyhow!("expected NAME=VALUE, got `{s}`"))?;
+    Ok((k.trim().to_string(), v.to_string()))
+}
+
+fn ok_message(resp: Response) -> Result<String> {
+    match resp {
+        Response::Ok { message } => Ok(message),
+        Response::Error { message } => bail!(message),
+        other => bail!("unexpected agent response: {other:?}"),
+    }
+}
+
+async fn agent(cfg: &Config, req: Request) -> Result<Response> {
+    unlock::ensure_unlocked(cfg).await?;
+    daemon::request(&req).await
+}
+
+async fn unlock_interactive_if_needed(cfg: &Config) -> Result<()> {
+    if daemon::is_running().await {
+        return Ok(());
+    }
+    if unlock::ensure_unlocked(cfg).await.is_ok() {
+        return Ok(());
+    }
+    if std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
+        let pw = unlock::read_password(&PasswordSource::Prompt, "Master password: ")?;
+        unlock::spawn_daemon(cfg, &pw, Duration::from_secs(cfg.unlock_ttl_secs))?;
+        return Ok(());
+    }
+    bail!(daemon::LOCKED_MSG)
+}
+
+fn read_stdin_line() -> Result<Zeroizing<String>> {
+    use std::io::BufRead;
+    let mut s = Zeroizing::new(String::new());
+    std::io::stdin().lock().read_line(&mut s)?;
+    Ok(Zeroizing::new(s.trim_end_matches(['\n', '\r']).to_string()))
+}
+
+#[tokio::main]
+async fn main() {
+    let code = match real_main().await {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("pkc: {e:#}");
+            1
+        }
+    };
+    std::process::exit(code);
+}
+
+async fn real_main() -> Result<i32> {
+    let cli = Cli::parse();
+    match cli.cmd {
+        Cmd::Setup => {
+            tui::run().await?;
+        }
+        Cmd::Init {
+            homeserver,
+            vault: vault_path,
+            import,
+            keyfile,
+            new_identity,
+            phrase_stdin,
+            recovery_file,
+            invite,
+            testnet,
+            offline,
+            show_phrase,
+            pw,
+        } => {
+            if Config::exists() {
+                bail!(
+                    "already set up ({}); remove it to start over",
+                    Config::path()?.display()
+                );
+            }
+            let password = unlock::read_password(&pw.source(), "New master password: ")?;
+            if matches!(pw.source(), PasswordSource::Prompt) && import.is_none() {
+                let again =
+                    unlock::read_password(&PasswordSource::Prompt, "Repeat master password: ")?;
+                if *again != *password {
+                    bail!("passwords do not match");
+                }
+            }
+            let identity = if let Some(path) = recovery_file {
+                let passphrase = match std::env::var("PKC_RECOVERY_PASSPHRASE") {
+                    Ok(p) => Zeroizing::new(p),
+                    Err(_) => unlock::read_password(
+                        &PasswordSource::Prompt,
+                        "Recovery file passphrase: ",
+                    )?,
+                };
+                IdentityChoice::RecoveryFile {
+                    path,
+                    passphrase,
+                    invite: invite.clone(),
+                }
+            } else if phrase_stdin {
+                IdentityChoice::Phrase {
+                    phrase: read_stdin_line()?,
+                    invite: invite.clone(),
+                }
+            } else if new_identity || !offline {
+                IdentityChoice::New {
+                    invite: invite.clone(),
+                }
+            } else {
+                IdentityChoice::New { invite: None }
+            };
+            let homeserver = if testnet && homeserver == "staging" {
+                "testnet".to_string()
+            } else {
+                homeserver
+            };
+            let plan = onboard::Plan {
+                homeserver,
+                testnet,
+                vault_path: match vault_path {
+                    Some(p) => p,
+                    None => Config::default_vault_path()?,
+                },
+                keyfile,
+                identity,
+                vault: match import {
+                    Some(p) => VaultChoice::Import(p),
+                    None => VaultChoice::Auto,
+                },
+                password,
+                sync: !offline,
+            };
+            let out = onboard::run(plan).await?;
+            println!("pubky:  {}", out.pubky);
+            println!(
+                "vault:  {} ({})",
+                Config::load()?.vault_path.display(),
+                out.vault_source
+            );
+            if let Some(s) = out.sync {
+                println!("sync:   {s}");
+            }
+            if let Some(phrase) = out.recovery_phrase {
+                if show_phrase {
+                    println!(
+                        "recovery phrase (restore in Pubky Ring): {}",
+                        phrase.as_str()
+                    );
+                } else {
+                    println!("recovery phrase saved; view it with `pkc identity phrase`");
+                }
+            }
+            println!("next:   pkc unlock");
+        }
+        Cmd::Login {
+            invite,
+            homeserver,
+            testnet,
+            pw,
+        } => {
+            let mut cfg = match Config::load() {
+                Ok(c) => c,
+                Err(_) => {
+                    let hs = homeserver.clone().unwrap_or_else(|| {
+                        if testnet {
+                            "testnet".into()
+                        } else {
+                            "staging".into()
+                        }
+                    });
+                    let mut c = Config::new(
+                        &config::resolve_homeserver(&hs)?,
+                        Config::default_vault_path()?,
+                    );
+                    c.testnet = testnet;
+                    c
+                }
+            };
+            if let Some(hs) = homeserver {
+                cfg.homeserver = config::resolve_homeserver(&hs)?;
+            }
+            let flow = identity::start_ring_flow(&cfg, invite)?;
+            let url = flow.authorization_url().to_string();
+            eprintln!("Scan with Pubky Ring (or open the link on your phone):\n");
+            eprintln!("{}", identity::qr(&url));
+            eprintln!("{url}\n\nWaiting for approval…");
+            let (pubky, session) = identity::finish_ring_flow(flow).await?;
+            let first_time = !Config::exists();
+            cfg.pubky = Some(pubky.to_string());
+            cfg.identity = Some(IdentityKind::Grant);
+            config::ensure_private_dir(&config::home()?)?;
+            if first_time {
+                let password =
+                    unlock::read_password(&pw.source(), "Master password for the vault: ")?;
+                let creds = unlock::credentials(&cfg, password)?;
+                if !sync::clone_remote(&cfg, &session).await? {
+                    let mut db = vault::new_database("pubkeychain");
+                    config::write_private(&cfg.vault_path, &vault::save_bytes(&mut db, &creds)?)?;
+                }
+                let mut db = vault::open_file(&cfg.vault_path, &creds)?;
+                cfg.save()?;
+                println!(
+                    "sync: {}",
+                    sync::sync(&cfg, &session, &mut db, &creds).await?
+                );
+            } else {
+                cfg.save()?;
+            }
+            println!("signed in as {pubky} via Pubky Ring");
+        }
+        Cmd::Unlock {
+            ttl,
+            remember,
+            foreground,
+            pw,
+        } => {
+            let mut cfg = Config::load()?;
+            let ttl = match ttl {
+                Some(t) => {
+                    let d = unlock::parse_duration(&t)?;
+                    cfg.unlock_ttl_secs = d.as_secs();
+                    d
+                }
+                None => Duration::from_secs(cfg.unlock_ttl_secs),
+            };
+            if daemon::is_running().await && !foreground {
+                println!("already unlocked");
+                return Ok(0);
+            }
+            let password = match (&pw.source(), secrets::load(secrets::MASTER_PASSWORD)?) {
+                (PasswordSource::Prompt, Some(saved)) if !remember => saved,
+                (src, _) => unlock::read_password(src, "Master password: ")?,
+            };
+            if remember {
+                vault::open_file(
+                    &cfg.vault_path,
+                    &unlock::credentials(&cfg, password.clone())?,
+                )?;
+                secrets::store(secrets::MASTER_PASSWORD, &password)?;
+                eprintln!(
+                    "master password remembered ({:?} backend); agents can now unlock headless",
+                    secrets::backend()
+                );
+            }
+            if foreground {
+                let creds = unlock::credentials(&cfg, password)?;
+                daemon::serve(cfg, creds, ttl, |r| {
+                    if let Err(e) = r {
+                        eprintln!("pkc: {e:#}");
+                    } else {
+                        eprintln!("unlocked (foreground)");
+                    }
+                })
+                .await?;
+            } else {
+                unlock::spawn_daemon(&cfg, &password, ttl)?;
+                println!(
+                    "unlocked; agent locks after {} of inactivity",
+                    humanize(ttl)
+                );
+            }
+        }
+        Cmd::Daemon { ttl_secs } => {
+            let cfg = Config::load()?;
+            let password = read_stdin_line()?;
+            let creds = unlock::credentials(&cfg, password)?;
+            daemon::serve(cfg, creds, Duration::from_secs(ttl_secs), |r| {
+                use std::io::Write;
+                let mut out = std::io::stdout();
+                match r {
+                    Ok(()) => {
+                        let _ = writeln!(out, "ready");
+                    }
+                    Err(e) => {
+                        let _ = writeln!(out, "error: {e:#}");
+                    }
+                }
+                let _ = out.flush();
+                // SAFETY: closing our own stdout lets the parent stop reading.
+                unsafe {
+                    let devnull = libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY);
+                    if devnull >= 0 {
+                        libc::dup2(devnull, 1);
+                        libc::close(devnull);
+                    }
+                }
+            })
+            .await?;
+        }
+        Cmd::Lock { forget } => {
+            if forget {
+                secrets::delete(secrets::MASTER_PASSWORD)?;
+            }
+            if daemon::is_running().await {
+                ok_message(daemon::request(&Request::Lock).await?)?;
+                println!("locked");
+            } else {
+                println!("already locked");
+            }
+        }
+        Cmd::Status => {
+            let cfg = Config::load()?;
+            println!("pubky:       {}", cfg.pubky.as_deref().unwrap_or("(none)"));
+            println!(
+                "identity:    {}",
+                match cfg.identity {
+                    Some(IdentityKind::Key) => "secret key on this machine",
+                    Some(IdentityKind::Grant) => "Pubky Ring session",
+                    None => "none",
+                }
+            );
+            println!(
+                "homeserver:  {}{}",
+                cfg.homeserver_key()?,
+                if cfg.testnet { " (testnet)" } else { "" }
+            );
+            println!("remote:      {}", cfg.remote_path);
+            println!("vault:       {}", cfg.vault_path.display());
+            println!(
+                "headless:    {}",
+                if secrets::load(secrets::MASTER_PASSWORD)?.is_some() {
+                    "master password remembered"
+                } else {
+                    "off"
+                }
+            );
+            if daemon::is_running().await {
+                if let Response::Status(s) = daemon::request(&Request::Status).await? {
+                    println!(
+                        "agent:       unlocked, {} entries, idle lock {}",
+                        s.entries,
+                        humanize(Duration::from_secs(s.idle_lock_in_secs))
+                    );
+                    if let Some(ls) = s.last_sync {
+                        println!("last sync:   {ls}");
+                    }
+                }
+            } else {
+                println!("agent:       locked");
+            }
+        }
+        Cmd::Ls { filter, json } => {
+            let cfg = Config::load()?;
+            unlock_interactive_if_needed(&cfg).await?;
+            match daemon::request(&Request::List { filter }).await? {
+                Response::Entries { entries } => {
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&entries)?);
+                    } else {
+                        for e in entries {
+                            let mut extra = Vec::new();
+                            if let Some(u) = &e.username {
+                                extra.push(format!("user={u}"));
+                            }
+                            if let Some(u) = &e.url {
+                                extra.push(format!("url={u}"));
+                            }
+                            if e.has_totp {
+                                extra.push("totp".into());
+                            }
+                            println!("{}  {}", e.path, extra.join(" "));
+                        }
+                    }
+                }
+                Response::Error { message } => bail!(message),
+                other => bail!("unexpected agent response: {other:?}"),
+            }
+        }
+        Cmd::Show { entry } => {
+            let cfg = Config::load()?;
+            unlock_interactive_if_needed(&cfg).await?;
+            match daemon::request(&Request::Show { entry }).await? {
+                Response::Entry { entry } => println!("{}", serde_json::to_string_pretty(&entry)?),
+                Response::Error { message } => bail!(message),
+                other => bail!("unexpected agent response: {other:?}"),
+            }
+        }
+        Cmd::Get {
+            reference,
+            reveal,
+            pw,
+        } => {
+            let cfg = Config::load()?;
+            unlock_interactive_if_needed(&cfg).await?;
+            let master_password = if reveal {
+                Some(
+                    unlock::read_password(&pw.source(), "Master password to reveal: ")?.to_string(),
+                )
+            } else {
+                None
+            };
+            let values = ops::resolve(&[reference], Purpose::Reveal { master_password }).await?;
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            out.write_all(&values[0])?;
+            if std::io::stdout().is_terminal() {
+                out.write_all(b"\n")?;
+            }
+        }
+        Cmd::Add {
+            path,
+            username,
+            url,
+            notes,
+            generate,
+            secret_stdin,
+            prompt,
+            otp,
+            fields,
+            secret_fields,
+            secret_field_stdin,
+            tags,
+            cmds,
+            hosts,
+            revealable,
+        } => {
+            let cfg = Config::load()?;
+            let password = if secret_stdin {
+                Some(read_stdin_line()?.to_string())
+            } else if prompt {
+                Some(
+                    unlock::read_password(&PasswordSource::Prompt, "Entry password: ")?.to_string(),
+                )
+            } else {
+                None
+            };
+            let mut all_fields = Vec::new();
+            for f in fields {
+                let (k, v) = parse_kv(&f)?;
+                all_fields.push((k, v, false));
+            }
+            for f in secret_fields {
+                let (k, v) = parse_kv(&f)?;
+                all_fields.push((k, v, true));
+            }
+            if let Some(name) = secret_field_stdin {
+                all_fields.push((name, read_stdin_line()?.to_string(), true));
+            }
+            if let Some(c) = cmds {
+                all_fields.push((vault::POLICY_CMDS.into(), c, false));
+            }
+            if let Some(h) = hosts {
+                all_fields.push((vault::POLICY_HOSTS.into(), h, false));
+            }
+            if revealable {
+                all_fields.push((vault::POLICY_REVEAL.into(), "true".into(), false));
+            }
+            let entry = NewEntry {
+                path,
+                username,
+                password,
+                generate,
+                url,
+                notes,
+                otp,
+                fields: all_fields,
+                tags,
+            };
+            unlock_interactive_if_needed(&cfg).await?;
+            println!(
+                "{}",
+                ok_message(daemon::request(&Request::Upsert { entry }).await?)?
+            );
+        }
+        Cmd::Rm { entry } => {
+            let cfg = Config::load()?;
+            unlock_interactive_if_needed(&cfg).await?;
+            println!(
+                "{}",
+                ok_message(daemon::request(&Request::Remove { entry }).await?)?
+            );
+        }
+        Cmd::Attach { entry, file, name } => {
+            let cfg = Config::load()?;
+            let data = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
+            let name = name.unwrap_or_else(|| {
+                file.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "file".into())
+            });
+            let req = Request::Attach {
+                entry,
+                name,
+                data_b64: base64::engine::general_purpose::STANDARD.encode(data),
+            };
+            println!("{}", ok_message(agent(&cfg, req).await?)?);
+        }
+        Cmd::Run {
+            env,
+            stdin,
+            command,
+        } => {
+            let cfg = Config::load()?;
+            unlock::ensure_unlocked(&cfg).await?;
+            let env = env
+                .iter()
+                .map(|s| parse_kv(s))
+                .collect::<Result<Vec<_>>>()?;
+            return ops::run(ops::RunSpec {
+                env,
+                stdin,
+                argv: command,
+            })
+            .await;
+        }
+        Cmd::Http {
+            url,
+            method,
+            headers,
+            body,
+            include,
+        } => {
+            let cfg = Config::load()?;
+            unlock::ensure_unlocked(&cfg).await?;
+            return ops::http(ops::HttpSpec {
+                method,
+                url,
+                headers,
+                body,
+                include_headers: include,
+            })
+            .await;
+        }
+        Cmd::Totp { entry } => {
+            let cfg = Config::load()?;
+            unlock::ensure_unlocked(&cfg).await?;
+            let r = if entry.contains('#') {
+                entry
+            } else {
+                format!("{entry}#totp")
+            };
+            let values = ops::resolve(&[r], Purpose::Totp).await?;
+            println!("{}", String::from_utf8_lossy(&values[0]));
+        }
+        Cmd::Sync => {
+            let cfg = Config::load()?;
+            println!("{}", ok_message(agent(&cfg, Request::Sync).await?)?);
+        }
+        Cmd::Mcp => mcp::serve().await?,
+        Cmd::Identity { cmd } => {
+            let cfg = Config::load()?;
+            match cmd {
+                IdentityCmd::Show => println!("{}", cfg.pubky.as_deref().unwrap_or("(none)")),
+                IdentityCmd::Phrase { pw } => {
+                    let password = unlock::read_password(&pw.source(), "Master password: ")?;
+                    vault::open_file(&cfg.vault_path, &unlock::credentials(&cfg, password)?)?;
+                    match secrets::load(secrets::RECOVERY_PHRASE)? {
+                        Some(p) => println!("{}", p.as_str()),
+                        None => bail!(
+                            "no recovery phrase stored on this machine (Ring login or recovery-file restore)"
+                        ),
+                    }
+                }
+                IdentityCmd::ExportFile { out, pw } => {
+                    let password = unlock::read_password(&pw.source(), "Master password: ")?;
+                    vault::open_file(&cfg.vault_path, &unlock::credentials(&cfg, password)?)?;
+                    let kp = identity::load_keypair()?
+                        .ok_or_else(|| anyhow!("this machine has no identity secret key"))?;
+                    let passphrase = match std::env::var("PKC_RECOVERY_PASSPHRASE") {
+                        Ok(p) => Zeroizing::new(p),
+                        Err(_) => unlock::read_password(
+                            &PasswordSource::Prompt,
+                            "Passphrase for the recovery file: ",
+                        )?,
+                    };
+                    config::write_private(&out, &identity::recovery_file(&kp, &passphrase))?;
+                    println!("wrote {}", out.display());
+                }
+            }
+        }
+        Cmd::Config { cmd } => {
+            let mut cfg = Config::load()?;
+            match cmd {
+                ConfigCmd::Show => print!("{}", toml::to_string_pretty(&cfg)?),
+                ConfigCmd::Set { key, value } => {
+                    match key.as_str() {
+                        "homeserver" => cfg.homeserver = config::resolve_homeserver(&value)?,
+                        "remote_path" => cfg.remote_path = value,
+                        "vault_path" => cfg.vault_path = PathBuf::from(value),
+                        "keyfile" => {
+                            cfg.keyfile = if value.is_empty() {
+                                None
+                            } else {
+                                Some(PathBuf::from(value))
+                            }
+                        }
+                        "auto_sync" => cfg.auto_sync = value.parse()?,
+                        "unlock_ttl" => {
+                            cfg.unlock_ttl_secs = unlock::parse_duration(&value)?.as_secs()
+                        }
+                        "allow_totp" => cfg.agent.allow_totp = value.parse()?,
+                        "bind_to_entry_host" => cfg.agent.bind_to_entry_host = value.parse()?,
+                        other => bail!("unknown config key `{other}`"),
+                    }
+                    cfg.remote_path()?;
+                    cfg.save()?;
+                    println!(
+                        "saved; run `pkc lock && pkc unlock` for a running agent to pick it up"
+                    );
+                }
+            }
+        }
+        Cmd::Generate { length } => {
+            use rand::Rng;
+            const CHARS: &[u8] =
+                b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_.!@#%+=";
+            let mut rng = rand::rngs::OsRng;
+            let pw: String = (0..length.clamp(8, 256))
+                .map(|_| CHARS[rng.gen_range(0..CHARS.len())] as char)
+                .collect();
+            println!("{pw}");
+        }
+    }
+    Ok(0)
+}
+
+fn humanize(d: Duration) -> String {
+    let s = d.as_secs();
+    if s % 86400 == 0 && s >= 86400 {
+        format!("{}d", s / 86400)
+    } else if s % 3600 == 0 && s >= 3600 {
+        format!("{}h", s / 3600)
+    } else if s % 60 == 0 && s >= 60 {
+        format!("{}m", s / 60)
+    } else {
+        format!("{s}s")
+    }
+}

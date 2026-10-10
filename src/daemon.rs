@@ -1,0 +1,466 @@
+//! The agent daemon: holds the unlocked vault in memory and answers requests on a Unix socket.
+
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use base64::Engine as _;
+use keepass::Database;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::Mutex;
+use zeroize::Zeroizing;
+
+use crate::config::{self, Config};
+use crate::proto::{NewEntry, Purpose, Request, Response, Status};
+use crate::vault::{self, Credentials, EntryUpdate, SecretRef};
+use crate::{identity, sync};
+
+pub fn socket_path() -> Result<PathBuf> {
+    Ok(config::home()?.join("agent.sock"))
+}
+
+struct State {
+    cfg: Config,
+    db: Database,
+    creds: Credentials,
+    last_used: Instant,
+    ttl: Duration,
+    session: Option<pubky::PubkySession>,
+    last_sync: Option<String>,
+}
+
+impl State {
+    async fn session(&mut self) -> Result<pubky::PubkySession> {
+        if let Some(s) = &self.session {
+            return Ok(s.clone());
+        }
+        let s = identity::session(&self.cfg).await?;
+        self.session = Some(s.clone());
+        Ok(s)
+    }
+
+    async fn sync_now(&mut self) -> Result<String> {
+        let session = match self.session().await {
+            Ok(s) => s,
+            Err(e) => return Err(e),
+        };
+        let mut db = std::mem::replace(&mut self.db, Database::new());
+        let result = sync::sync(&self.cfg, &session, &mut db, &self.creds).await;
+        self.db = db;
+        let outcome = match result {
+            Ok(o) => o,
+            Err(e) => {
+                // A stale session is the usual cause; retry once with a fresh one.
+                self.session = None;
+                let session = self.session().await?;
+                let mut db = std::mem::replace(&mut self.db, Database::new());
+                let r = sync::sync(&self.cfg, &session, &mut db, &self.creds).await;
+                self.db = db;
+                r.map_err(|e2| anyhow!("{e2} (first attempt: {e})"))?
+            }
+        };
+        let msg = outcome.to_string();
+        self.last_sync = Some(format!("{} ({msg})", unix_now()));
+        Ok(msg)
+    }
+
+    fn persist(&mut self) -> Result<()> {
+        let bytes = vault::save_bytes(&mut self.db, &self.creds)?;
+        config::write_private(&self.cfg.vault_path, &bytes)
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn audit(line: &str) {
+    let Ok(home) = config::home() else { return };
+    let path = home.join("audit.log");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    if let Ok(mut f) = opts.open(path) {
+        let _ = writeln!(f, "{} {line}", unix_now());
+    }
+}
+
+fn host_allowed(host: &str, allowed: &[String]) -> bool {
+    let host = host.to_lowercase();
+    allowed.iter().any(|a| {
+        let a = a.to_lowercase();
+        match a.strip_prefix("*.") {
+            Some(suffix) => host == suffix || host.ends_with(&format!(".{suffix}")),
+            None => host == a,
+        }
+    })
+}
+
+fn entry_url_host(entry: &keepass::db::EntryRef<'_>) -> Option<String> {
+    let raw = entry.get_url()?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let with_scheme = if raw.contains("://") {
+        raw.to_string()
+    } else {
+        format!("https://{raw}")
+    };
+    url::Url::parse(&with_scheme)
+        .ok()?
+        .host_str()
+        .map(str::to_string)
+}
+
+fn check_policy(state: &State, r: &SecretRef, purpose: &Purpose) -> Result<()> {
+    let entry = vault::find_entry(&state.db, &r.entry)?;
+    match purpose {
+        Purpose::Run { program } => {
+            if let Some(allowed) = vault::policy_list(&entry, vault::POLICY_CMDS) {
+                let name = std::path::Path::new(program)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(program);
+                if !allowed.iter().any(|a| a == name) {
+                    bail!(
+                        "policy: `{}` may only be passed to {:?}, not `{name}`",
+                        r.entry,
+                        allowed
+                    );
+                }
+            }
+        }
+        Purpose::Http { host } => {
+            let allowed = vault::policy_list(&entry, vault::POLICY_HOSTS).or_else(|| {
+                if state.cfg.agent.bind_to_entry_host {
+                    entry_url_host(&entry).map(|h| vec![h])
+                } else {
+                    None
+                }
+            });
+            if let Some(allowed) = allowed
+                && !host_allowed(host, &allowed)
+            {
+                bail!(
+                    "policy: `{}` may only be sent to {:?}, not `{host}`",
+                    r.entry,
+                    allowed
+                );
+            }
+        }
+        Purpose::Totp => {
+            if !state.cfg.agent.allow_totp {
+                bail!("policy: printing TOTP codes is disabled (agent.allow_totp=false)");
+            }
+            if !matches!(r.field.to_lowercase().as_str(), "totp" | "otp") {
+                bail!("`pkc totp` only returns TOTP codes");
+            }
+        }
+        Purpose::Reveal { master_password } => {
+            let flagged = vault::policy_flag(&entry, vault::POLICY_REVEAL);
+            let proven = match (master_password, &state.creds.password) {
+                (Some(given), Some(held)) => constant_time_eq(given.as_bytes(), held.as_bytes()),
+                _ => false,
+            };
+            if !flagged && !proven {
+                bail!(
+                    "policy: `{}` is not revealable; it can be used via `pkc run`/`pkc http`, \
+                     or revealed by a human with the master password (`pkc get --reveal`)",
+                    r.entry
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn generate_password(len: usize) -> Zeroizing<String> {
+    use rand::Rng;
+    const CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_.!@#%+=";
+    let mut rng = rand::rngs::OsRng;
+    Zeroizing::new(
+        (0..len.clamp(12, 128))
+            .map(|_| CHARS[rng.gen_range(0..CHARS.len())] as char)
+            .collect(),
+    )
+}
+
+fn to_update(e: &NewEntry) -> EntryUpdate {
+    let password = match (&e.password, e.generate) {
+        (Some(p), _) => Some(Zeroizing::new(p.clone())),
+        (None, Some(n)) => Some(generate_password(n)),
+        _ => None,
+    };
+    EntryUpdate {
+        username: e.username.clone(),
+        password,
+        url: e.url.clone(),
+        notes: e.notes.clone(),
+        otp: e.otp.clone(),
+        fields: e.fields.clone(),
+        tags: e.tags.clone(),
+    }
+}
+
+async fn handle(state: &Arc<Mutex<State>>, req: Request) -> (Response, bool) {
+    let mut st = state.lock().await;
+    st.last_used = Instant::now();
+    let result: Result<Response> = async {
+        Ok(match req {
+            Request::Status => Response::Status(Status {
+                vault: st.cfg.vault_path.display().to_string(),
+                pubky: st.cfg.pubky.clone(),
+                homeserver: st.cfg.homeserver_key().unwrap_or_default(),
+                remote_path: st.cfg.remote_path.clone(),
+                entries: vault::list(&st.db, None).len(),
+                idle_lock_in_secs: st.ttl.as_secs(),
+                last_sync: st.last_sync.clone(),
+            }),
+            Request::List { filter } => Response::Entries {
+                entries: vault::list(&st.db, filter.as_deref()),
+            },
+            Request::Show { entry } => Response::Entry {
+                entry: vault::entry_info(&vault::find_entry(&st.db, &entry)?),
+            },
+            Request::Resolve { refs, purpose } => {
+                let label = match &purpose {
+                    Purpose::Run { program } => format!("run:{program}"),
+                    Purpose::Http { host } => format!("http:{host}"),
+                    Purpose::Totp => "totp".into(),
+                    Purpose::Reveal { master_password } => {
+                        format!(
+                            "reveal{}",
+                            if master_password.is_some() {
+                                "+password"
+                            } else {
+                                ""
+                            }
+                        )
+                    }
+                };
+                let mut values = Vec::new();
+                for raw in &refs {
+                    let r = SecretRef::parse(raw)?;
+                    if let Err(e) = check_policy(&st, &r, &purpose) {
+                        audit(&format!("DENY {label} {r}: {e}"));
+                        return Err(e);
+                    }
+                    let v = vault::resolve(&st.db, &r)?;
+                    values.push(base64::engine::general_purpose::STANDARD.encode(v.as_slice()));
+                }
+                audit(&format!("ALLOW {label} {}", refs.join(" ")));
+                Response::Secrets { values }
+            }
+            Request::Upsert { entry } => {
+                let update = to_update(&entry);
+                vault::upsert(&mut st.db, &entry.path, update)?;
+                st.persist()?;
+                audit(&format!("WRITE {}", entry.path));
+                let mut message = format!("saved `{}`", entry.path);
+                if st.cfg.auto_sync {
+                    match st.sync_now().await {
+                        Ok(m) => message.push_str(&format!("; sync: {m}")),
+                        Err(e) => message.push_str(&format!("; sync failed (kept locally): {e}")),
+                    }
+                }
+                Response::Ok { message }
+            }
+            Request::Remove { entry } => {
+                vault::remove(&mut st.db, &entry)?;
+                st.persist()?;
+                audit(&format!("REMOVE {entry}"));
+                let mut message = format!("removed `{entry}`");
+                if st.cfg.auto_sync {
+                    match st.sync_now().await {
+                        Ok(m) => message.push_str(&format!("; sync: {m}")),
+                        Err(e) => message.push_str(&format!("; sync failed (kept locally): {e}")),
+                    }
+                }
+                Response::Ok { message }
+            }
+            Request::Attach {
+                entry,
+                name,
+                data_b64,
+            } => {
+                let data = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
+                vault::add_attachment(&mut st.db, &entry, &name, data)?;
+                st.persist()?;
+                audit(&format!("ATTACH {entry} {name}"));
+                Response::Ok {
+                    message: format!("attached `{name}` to `{entry}`"),
+                }
+            }
+            Request::Sync => Response::Ok {
+                message: st.sync_now().await?,
+            },
+            Request::Lock => Response::Ok {
+                message: "locked".into(),
+            },
+        })
+    }
+    .await;
+    let lock = matches!(result, Ok(Response::Ok { ref message }) if message == "locked");
+    (
+        result.unwrap_or_else(|e| Response::Error {
+            message: format!("{e:#}"),
+        }),
+        lock,
+    )
+}
+
+async fn serve_conn(
+    state: Arc<Mutex<State>>,
+    stream: UnixStream,
+    shutdown: tokio::sync::mpsc::Sender<()>,
+) -> Result<()> {
+    // Liveness probes connect and hang up immediately; that is not an error.
+    let Ok(cred) = stream.peer_cred() else {
+        return Ok(());
+    };
+    // SAFETY: getuid has no preconditions.
+    let me = unsafe { libc::getuid() };
+    if cred.uid() != me {
+        bail!("rejecting connection from uid {}", cred.uid());
+    }
+    let (r, mut w) = stream.into_split();
+    let mut lines = BufReader::new(r).lines();
+    while let Some(line) = lines.next_line().await? {
+        let req: Request = match serde_json::from_str(&line) {
+            Ok(r) => r,
+            Err(e) => {
+                let resp = Response::Error {
+                    message: format!("bad request: {e}"),
+                };
+                w.write_all(format!("{}\n", serde_json::to_string(&resp)?).as_bytes())
+                    .await?;
+                continue;
+            }
+        };
+        let (resp, lock) = handle(&state, req).await;
+        w.write_all(format!("{}\n", serde_json::to_string(&resp)?).as_bytes())
+            .await?;
+        if lock {
+            let _ = shutdown.send(()).await;
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Run the daemon in the foreground until locked or idle past the TTL.
+pub async fn serve(
+    cfg: Config,
+    creds: Credentials,
+    ttl: Duration,
+    ready: impl FnOnce(Result<()>),
+) -> Result<()> {
+    let db = match vault::open_file(&cfg.vault_path, &creds) {
+        Ok(db) => db,
+        Err(e) => {
+            let msg = format!("{e:#}");
+            ready(Err(e));
+            bail!(msg);
+        }
+    };
+    let sock = socket_path()?;
+    config::ensure_private_dir(sock.parent().context("socket dir")?)?;
+    if sock.exists() {
+        if UnixStream::connect(&sock).await.is_ok() {
+            let e = anyhow!("an agent is already running at {}", sock.display());
+            ready(Err(anyhow!("{e}")));
+            return Err(e);
+        }
+        std::fs::remove_file(&sock)?;
+    }
+    // SAFETY: umask only affects this process's file creation mode.
+    let old = unsafe { libc::umask(0o077) };
+    let listener = UnixListener::bind(&sock);
+    unsafe { libc::umask(old) };
+    let listener = listener.with_context(|| format!("bind {}", sock.display()))?;
+    audit(&format!("UNLOCK ttl={}s", ttl.as_secs()));
+    let state = Arc::new(Mutex::new(State {
+        cfg,
+        db,
+        creds,
+        last_used: Instant::now(),
+        ttl,
+        session: None,
+        last_sync: None,
+    }));
+    ready(Ok(()));
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
+    let mut tick = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                if let Ok((stream, _)) = accepted {
+                    let st = state.clone();
+                    let tx = tx.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = serve_conn(st, stream, tx).await {
+                            audit(&format!("CONN-ERROR {e}"));
+                        }
+                    });
+                }
+            }
+            _ = rx.recv() => { audit("LOCK by request"); break; }
+            _ = tick.tick() => {
+                let st = state.lock().await;
+                if st.last_used.elapsed() > st.ttl {
+                    audit("LOCK idle timeout");
+                    break;
+                }
+            }
+            _ = tokio::signal::ctrl_c() => { audit("LOCK signal"); break; }
+        }
+    }
+    let _ = std::fs::remove_file(&sock);
+    // Dropping the state zeroizes protected values held by keepass and the credentials.
+    drop(state);
+    Ok(())
+}
+
+/// Client side: send one request to the running daemon.
+pub async fn request(req: &Request) -> Result<Response> {
+    let sock = socket_path()?;
+    let stream = UnixStream::connect(&sock)
+        .await
+        .map_err(|_| anyhow!(LOCKED_MSG))?;
+    let (r, mut w) = stream.into_split();
+    w.write_all(format!("{}\n", serde_json::to_string(req)?).as_bytes())
+        .await?;
+    let mut lines = BufReader::new(r).lines();
+    let line = lines
+        .next_line()
+        .await?
+        .ok_or_else(|| anyhow!("agent closed the connection"))?;
+    Ok(serde_json::from_str(&line)?)
+}
+
+pub const LOCKED_MSG: &str = "the vault is locked: a human must run `pkc unlock` (or enable headless unlock with `pkc unlock --remember`)";
+
+pub async fn is_running() -> bool {
+    match socket_path() {
+        Ok(p) => UnixStream::connect(p).await.is_ok(),
+        Err(_) => false,
+    }
+}

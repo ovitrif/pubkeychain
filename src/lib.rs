@@ -1,0 +1,13 @@
+pub mod config;
+pub mod daemon;
+pub mod identity;
+pub mod mcp;
+pub mod onboard;
+pub mod ops;
+pub mod proto;
+pub mod redact;
+pub mod secrets;
+pub mod sync;
+pub mod tui;
+pub mod unlock;
+pub mod vault;

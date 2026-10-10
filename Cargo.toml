@@ -1,0 +1,49 @@
+[package]
+name = "pubkeychain"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "pkc: a KeePass (KDBX) keychain synced over Pubky, built for handing secrets to agents without revealing them"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "pkc"
+path = "src/main.rs"
+
+[lib]
+name = "pubkeychain"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bip39 = { version = "2", features = ["rand"] }
+clap = { version = "4", features = ["derive", "env"] }
+crossterm = "0.29"
+dirs = "6"
+hex = "0.4"
+keepass = { version = "0.15", features = ["save_kdbx4", "totp", "_merge"] }
+libc = "0.2"
+pubky = "0.15"
+qrcode = { version = "0.14", default-features = false }
+rand = "0.8"
+ratatui = "0.30"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rpassword = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+toml = "0.9"
+url = "2"
+zeroize = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[dev-dependencies]
+anyhow = "1"
+pubky-testnet = "0.15"
+tempfile = "3"
+tokio = "1"

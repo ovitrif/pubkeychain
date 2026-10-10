@@ -1,0 +1,121 @@
+//! Starting the agent daemon and reading master passwords.
+
+use std::io::{BufRead, Read, Write};
+use std::process::Stdio;
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
+use zeroize::Zeroizing;
+
+use crate::config::Config;
+use crate::vault::{self, Credentials};
+use crate::{daemon, secrets};
+
+#[derive(Debug, Clone, Default)]
+pub enum PasswordSource {
+    #[default]
+    Prompt,
+    Stdin,
+    File(std::path::PathBuf),
+}
+
+pub fn read_password(source: &PasswordSource, prompt: &str) -> Result<Zeroizing<String>> {
+    match source {
+        PasswordSource::Prompt => {
+            let pw = rpassword::prompt_password(prompt)
+                .context("cannot read password from the terminal (use --password-stdin)")?;
+            Ok(Zeroizing::new(pw))
+        }
+        PasswordSource::Stdin => {
+            let mut line = Zeroizing::new(String::new());
+            std::io::stdin().lock().read_line(&mut line)?;
+            Ok(Zeroizing::new(
+                line.trim_end_matches(['\n', '\r']).to_string(),
+            ))
+        }
+        PasswordSource::File(p) => {
+            let mut s = Zeroizing::new(String::new());
+            std::fs::File::open(p)
+                .with_context(|| format!("open {}", p.display()))?
+                .read_to_string(&mut s)?;
+            Ok(Zeroizing::new(s.trim_end_matches(['\n', '\r']).to_string()))
+        }
+    }
+}
+
+pub fn credentials(cfg: &Config, password: Zeroizing<String>) -> Result<Credentials> {
+    Credentials {
+        password: Some(password),
+        keyfile: None,
+    }
+    .with_keyfile_path(cfg.keyfile.as_deref())
+}
+
+/// Spawn a detached `pkc daemon` and hand it the master password over a pipe.
+pub fn spawn_daemon(cfg: &Config, password: &str, ttl: Duration) -> Result<()> {
+    // Fail fast with a clear message before detaching.
+    vault::open_file(
+        &cfg.vault_path,
+        &credentials(cfg, Zeroizing::new(password.to_string()))?,
+    )?;
+    let exe = std::env::current_exe()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("daemon")
+        .arg("--ttl-secs")
+        .arg(ttl.as_secs().to_string());
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe; it detaches the daemon from the terminal session.
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().context("cannot start the pkc agent")?;
+    {
+        let mut stdin = child.stdin.take().expect("piped");
+        stdin.write_all(password.as_bytes())?;
+        stdin.write_all(b"\n")?;
+    }
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().expect("piped")).read_line(&mut line)?;
+    let line = line.trim();
+    if line == "ready" {
+        Ok(())
+    } else {
+        bail!(
+            "agent failed to start: {}",
+            line.strip_prefix("error: ").unwrap_or(line)
+        )
+    }
+}
+
+/// Make sure an agent is running; start one from a remembered master password if allowed.
+pub async fn ensure_unlocked(cfg: &Config) -> Result<()> {
+    if daemon::is_running().await {
+        return Ok(());
+    }
+    if let Some(pw) = secrets::load(secrets::MASTER_PASSWORD)? {
+        spawn_daemon(cfg, &pw, Duration::from_secs(cfg.unlock_ttl_secs))?;
+        return Ok(());
+    }
+    Err(anyhow!(daemon::LOCKED_MSG))
+}
+
+pub fn parse_duration(s: &str) -> Result<Duration> {
+    let s = s.trim();
+    let (num, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
+    let n: u64 = num.parse().with_context(|| format!("bad duration `{s}`"))?;
+    let secs = match unit {
+        "" | "s" => n,
+        "m" => n * 60,
+        "h" => n * 3600,
+        "d" => n * 86400,
+        _ => bail!("bad duration unit in `{s}` (use s, m, h, d)"),
+    };
+    Ok(Duration::from_secs(secs))
+}
