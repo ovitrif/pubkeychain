@@ -26,7 +26,8 @@ import { EntryEditor, blankEntry } from '@/components/EntryEditor'
 import { EntryView } from '@/components/EntryView'
 import { Generator } from '@/components/Generator'
 import { SettingsPanel } from '@/components/SettingsPanel'
-import { api, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
+import { api, overlayTitleBar, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
 type View = { kind: 'all' } | { kind: 'totp' } | { kind: 'group'; path: string } | { kind: 'agents' } | { kind: 'settings' }
 
@@ -140,7 +141,10 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="flex items-center gap-4 border-b px-4 py-2.5">
+      <header
+        data-tauri-drag-region={overlayTitleBar || undefined}
+        className={cn('flex items-center gap-4 border-b px-4 py-2.5', overlayTitleBar && 'pl-22 select-none')}
+      >
         <Brand />
         <div className="relative mx-auto w-full max-w-md">
           <SearchIcon className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />

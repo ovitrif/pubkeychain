@@ -55,7 +55,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
   const [step, setStep] = useState<Step>('welcome')
   const [server, setServer] = useState('staging')
   const [customKey, setCustomKey] = useState('')
-  const [identity, setIdentity] = useState<'new' | 'phrase' | 'ring'>('new')
+  const [identity, setIdentity] = useState<'new' | 'phrase' | 'ring'>('ring')
   const [phrase, setPhrase] = useState('')
   const [invite, setInvite] = useState('')
   const [ring, setRing] = useState<{ url: string; svg: string; pubky?: string; error?: string }>()
@@ -73,7 +73,18 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
   const idx = STEPS.indexOf(step)
 
   useEffect(() => {
-    if (!ring || ring.pubky || ring.error) return
+    if (offline && identity === 'ring') setIdentity('new')
+  }, [offline, identity])
+
+  useEffect(() => setRing(undefined), [homeserver])
+
+  useEffect(() => {
+    if (step === 'identity' && identity === 'ring' && !offline && !ring) startRing()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, identity, offline, ring])
+
+  useEffect(() => {
+    if (!ring || ring.pubky || ring.error || identity !== 'ring') return
     const t = setInterval(async () => {
       try {
         const r = await api.ringPoll()
@@ -84,7 +95,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
       }
     }, 1500)
     return () => clearInterval(t)
-  }, [ring])
+  }, [ring, identity])
 
   async function startRing() {
     setError(undefined)
@@ -198,11 +209,11 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                 <p className="text-muted-foreground text-sm">It owns your vault on the homeserver.</p>
               </div>
               <RadioGroup value={identity} onValueChange={(v) => setIdentity(v as typeof identity)} className="gap-2">
-                <Choice value="new" icon={<SparklesIcon className="size-4" />} title="Create a new identity" hint="You get a 12-word recovery phrase that also works in Pubky Ring" />
-                <Choice value="phrase" icon={<RotateCcwIcon className="size-4" />} title="Restore with a recovery phrase" hint="The same 12 words as your Pubky Ring backup" />
                 {!offline && (
                   <Choice value="ring" icon={<QrCodeIcon className="size-4" />} title="Sign in with Pubky Ring" hint="Scan a QR code; this device never holds your secret key" />
                 )}
+                <Choice value="new" icon={<SparklesIcon className="size-4" />} title="Create a new identity" hint="You get a 12-word recovery phrase that also works in Pubky Ring" />
+                <Choice value="phrase" icon={<RotateCcwIcon className="size-4" />} title="Restore with a recovery phrase" hint="The same 12 words as your Pubky Ring backup" />
               </RadioGroup>
               {identity === 'phrase' && (
                 <Textarea
@@ -222,11 +233,12 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               )}
               {identity === 'ring' && (
                 <div className="flex flex-col items-center gap-3 rounded-xl border p-5">
-                  {!ring && (
-                    <Button onClick={startRing}>
-                      <QrCodeIcon />
-                      Show QR code
-                    </Button>
+                  {!ring && !error && <Loader2Icon className="text-muted-foreground size-6 animate-spin" />}
+                  {!ring && error && (
+                    <>
+                      <p className="text-destructive text-sm">{error}</p>
+                      <Button variant="outline" size="sm" onClick={startRing}>Try again</Button>
+                    </>
                   )}
                   {ring && (
                     <>

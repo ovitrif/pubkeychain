@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Loader2Icon } from 'lucide-react'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { api, type AppState } from '@/lib/api'
+import { api, overlayTitleBar, type AppState } from '@/lib/api'
 import { Setup } from '@/screens/Setup'
 import { Unlock } from '@/screens/Unlock'
 import { Vault } from '@/screens/Vault'
@@ -57,6 +57,9 @@ export default function App() {
 
   return (
     <TooltipProvider delayDuration={300}>
+      {overlayTitleBar && !(state?.configured && state.unlocked && !settingUp) && (
+        <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-50 h-10" />
+      )}
       {body}
       <Toaster position="bottom-right" />
     </TooltipProvider>

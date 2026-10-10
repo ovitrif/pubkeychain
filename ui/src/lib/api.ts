@@ -103,6 +103,8 @@ export async function call<T = unknown>(method: string, params: unknown = {}): P
 }
 
 export const shell: AppState['shell'] = isTauri ? 'desktop' : 'web'
+/** The desktop window on macOS has no title bar; the page draws under the window buttons. */
+export const overlayTitleBar = isTauri && navigator.userAgent.includes('Mac')
 
 export const api = {
   state: async () => ({ ...(await call<Omit<AppState, 'shell'>>('state')), shell }),
