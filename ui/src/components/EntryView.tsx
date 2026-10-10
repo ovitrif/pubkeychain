@@ -1,0 +1,260 @@
+import { useRef, useState } from 'react'
+import {
+  BotIcon,
+  CopyIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  PaperclipIcon,
+  PencilIcon,
+  Trash2Icon,
+  XIcon,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { TotpRing, useTotp } from '@/components/Totp'
+import { api, copySecret, downloadBase64, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
+
+export function syncToast(prefix: string, sync: SyncResult) {
+  if (!sync) toast.success(prefix)
+  else if (sync.ok) toast.success(`${prefix} · ${sync.message}`)
+  else toast.warning(`${prefix}, sync failed (kept locally): ${sync.message}`)
+}
+
+function Row({
+  label,
+  value,
+  secret,
+  mono,
+  href,
+  testid,
+}: {
+  label: string
+  value: string
+  secret?: boolean
+  mono?: boolean
+  href?: string
+  testid?: string
+}) {
+  const [shown, setShown] = useState(false)
+  if (!value) return null
+  return (
+    <div className="group grid grid-cols-[7.5rem_1fr_auto] items-center gap-3 py-2">
+      <div className="text-muted-foreground truncate text-sm">{label}</div>
+      <div className={`min-w-0 truncate text-sm ${mono || secret ? 'font-mono' : ''}`} data-testid={testid}>
+        {secret && !shown ? '••••••••••••' : href ? (
+          <a href={href} target="_blank" rel="noreferrer" className="hover:underline">{value}</a>
+        ) : value}
+      </div>
+      <div className="flex opacity-60 group-hover:opacity-100">
+        {secret && (
+          <Button variant="ghost" size="icon-sm" onClick={() => setShown((s) => !s)} aria-label={shown ? `Hide ${label}` : `Show ${label}`}>
+            {shown ? <EyeOffIcon /> : <EyeIcon />}
+          </Button>
+        )}
+        {href && (
+          <Button variant="ghost" size="icon-sm" asChild aria-label="Open">
+            <a href={href} target="_blank" rel="noreferrer"><ExternalLinkIcon /></a>
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Copy ${label}`}
+          onClick={() =>
+            (secret ? copySecret(value) : navigator.clipboard.writeText(value)).then(() =>
+              toast(`${label} copied${secret ? '; the clipboard clears in 30 s' : ''}`),
+            )
+          }
+        >
+          <CopyIcon />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function refFor(path: string, field?: string) {
+  return field ? `${path}#${field}` : path
+}
+
+export function EntryView({
+  entry,
+  allowTotp,
+  onEdit,
+  onChanged,
+  onDeleted,
+}: {
+  entry: EntryDetail
+  allowTotp: boolean
+  onEdit: () => void
+  onChanged: () => void
+  onDeleted: () => void
+}) {
+  const totp = useTotp(entry.uuid, !!entry.otp && allowTotp)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const href = entry.url ? (entry.url.includes('://') ? entry.url : `https://${entry.url}`) : undefined
+  const mainSecret = entry.password ? undefined : entry.fields.find((f) => f.protected)?.name
+
+  async function upload(file: File) {
+    const r = await api.attach(entry.uuid, file.name, await fileToBase64(file))
+    syncToast(`Attached ${file.name}`, r.sync)
+    onChanged()
+  }
+
+  return (
+    <div className="flex h-full flex-col" data-testid="entry-view">
+      <div className="flex items-start justify-between gap-4 border-b px-6 py-5">
+        <div className="min-w-0">
+          <p className="text-muted-foreground truncate text-xs">{entry.group || 'Root'}</p>
+          <h2 className="truncate text-xl font-semibold" data-testid="entry-title">{entry.title}</h2>
+          {entry.tags.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {entry.tags.map((t) => <Badge key={t} variant="secondary">{t}</Badge>)}
+            </div>
+          )}
+        </div>
+        <div className="flex gap-1">
+          <Button variant="outline" size="sm" onClick={onEdit}><PencilIcon />Edit</Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => setConfirmDelete(true)} aria-label="Delete"><Trash2Icon /></Button>
+        </div>
+      </div>
+
+      <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
+        <div className="divide-y">
+          <Row label="Username" value={entry.username} testid="username" />
+          <Row label="Password" value={entry.password} secret testid="password" />
+          {entry.otp && (
+            <div className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-3 py-2">
+              <div className="text-muted-foreground text-sm">One-time code</div>
+              <div className="flex items-center gap-2">
+                {allowTotp ? (
+                  totp ? (
+                    <>
+                      <span className="font-mono text-lg tracking-[0.2em] tabular-nums" data-testid="totp">{totp.code.replace(/(\d{3})(\d{3})/, '$1 $2')}</span>
+                      <TotpRing remaining={totp.remaining} period={totp.period} />
+                    </>
+                  ) : <span className="text-muted-foreground text-sm">…</span>
+                ) : <span className="text-muted-foreground text-sm">disabled in settings</span>}
+              </div>
+              {totp && (
+                <Button variant="ghost" size="icon-sm" aria-label="Copy code" onClick={() => navigator.clipboard.writeText(totp.code).then(() => toast('Code copied'))}>
+                  <CopyIcon />
+                </Button>
+              )}
+            </div>
+          )}
+          <Row label="Website" value={entry.url} href={href} />
+          {entry.fields.map((f) => <Row key={f.name} label={f.name} value={f.value} secret={f.protected} mono />)}
+        </div>
+
+        {entry.notes && (
+          <div className="space-y-2">
+            <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Notes</h3>
+            <p className="bg-muted/50 rounded-lg p-3 text-sm whitespace-pre-wrap">{entry.notes}</p>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Attachments</h3>
+            <input ref={fileRef} type="file" className="hidden" data-testid="attach-file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}><PaperclipIcon />Attach</Button>
+          </div>
+          {entry.attachments.length === 0 && <p className="text-muted-foreground text-sm">None</p>}
+          {entry.attachments.map((a) => (
+            <div key={a.name} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+              <PaperclipIcon className="text-muted-foreground size-4" />
+              <span className="flex-1 truncate">{a.name}</span>
+              <span className="text-muted-foreground text-xs">{a.size < 1024 ? `${a.size} B` : `${(a.size / 1024).toFixed(1)} KB`}</span>
+              <Button variant="ghost" size="icon-sm" aria-label={`Download ${a.name}`} onClick={async () => downloadBase64(a.name, (await api.attachment(entry.uuid, a.name)).b64)}>
+                <DownloadIcon />
+              </Button>
+              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${a.name}`} onClick={async () => { syncToast(`Removed ${a.name}`, (await api.detach(entry.uuid, a.name)).sync); onChanged() }}>
+                <XIcon />
+              </Button>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-3 rounded-xl border p-4">
+          <h3 className="flex items-center gap-2 text-sm font-medium"><BotIcon className="text-primary size-4" />Agent access</h3>
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            <Badge variant="outline">commands: {entry.policy.cmds?.join(', ') ?? 'any'}</Badge>
+            <Badge variant="outline">hosts: {entry.policy.hosts?.join(', ') ?? (entry.url ? 'website host' : 'any')}</Badge>
+            <Badge variant={entry.policy.reveal ? 'destructive' : 'outline'}>{entry.policy.reveal ? 'agents may read it' : 'never shown to agents'}</Badge>
+          </div>
+          {(() => {
+            const field = mainSecret
+            const ref = refFor(entry.path, field)
+            const host = entry.policy.hosts?.find((h) => !h.includes('*')) ?? (href ? new URL(href).host : undefined)
+            const lines = [
+              `pkc run -e SECRET=${ref} -- ${entry.policy.cmds?.[0] ?? 'your-command'}`,
+              ...(host ? [`pkc http https://${host}/… -H "Authorization: Bearer {{${ref}}}"`] : []),
+              ...(entry.otp ? [`pkc totp ${entry.path}`] : []),
+            ]
+            return (
+              <div className="space-y-1">
+                {lines.map((l) => (
+                  <Tooltip key={l}>
+                    <TooltipTrigger asChild>
+                      <button
+                        className="bg-muted hover:bg-muted/70 block w-full truncate rounded-md px-3 py-1.5 text-left font-mono text-xs"
+                        onClick={() => navigator.clipboard.writeText(l).then(() => toast('Command copied'))}
+                      >
+                        {l}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>Copy</TooltipContent>
+                  </Tooltip>
+                ))}
+              </div>
+            )
+          })()}
+        </div>
+
+        <Separator />
+        <p className="text-muted-foreground text-xs">
+          {entry.modified && `Modified ${new Date(entry.modified).toLocaleString()}`}
+          {entry.history > 0 && ` · ${entry.history} earlier version${entry.history > 1 ? 's' : ''} kept`}
+        </p>
+      </div>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {entry.title}?</AlertDialogTitle>
+            <AlertDialogDescription>It moves to the Recycle Bin, where KeePass apps can still restore it.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={async () => {
+                syncToast(`Deleted ${entry.title}`, (await api.remove(entry.uuid)).sync)
+                onDeleted()
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}

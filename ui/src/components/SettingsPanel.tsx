@@ -1,0 +1,140 @@
+import { useState } from 'react'
+import { KeyRoundIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { api, type AppState } from '@/lib/api'
+
+const HOMESERVERS: Record<string, string> = {
+  ufibwbmed6jeq9k4p583go95wofakh9fwpp4k734trq79pd9u1uy: 'Pubky staging',
+  '8um71us3fyw6h8wbcxb5ar3rwusy1a6u49956ikzojg3gcwd1dty': 'Pubky production',
+  '8pinxxgqs41n4aididenw5apqp1urfmzdztr8jt4abrkdn435ewo': 'Local testnet',
+}
+
+const TTLS = [
+  ['900', '15 minutes'],
+  ['3600', '1 hour'],
+  ['28800', '8 hours'],
+  ['86400', '1 day'],
+  ['604800', '7 days'],
+]
+
+function Item({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-6 py-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{title}</p>
+        {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  )
+}
+
+export function SettingsPanel({ state, refresh }: { state: AppState; refresh: () => void }) {
+  const [phraseOpen, setPhraseOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [phrase, setPhrase] = useState<string>()
+  const [err, setErr] = useState<string>()
+
+  async function set(key: string, value: string) {
+    try {
+      await api.setSetting(key, value)
+      toast.success('Saved')
+      refresh()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const hs = state.homeserver_key ?? state.homeserver ?? ''
+  return (
+    <div className="mx-auto max-w-3xl space-y-8 p-8" data-testid="settings-panel">
+      <h2 className="text-xl font-semibold">Settings</h2>
+
+      <section className="space-y-1">
+        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Identity</h3>
+        <div className="divide-y rounded-xl border px-4">
+          <Item title="Pubky" hint={state.identity === 'ring' ? 'Signed in with Pubky Ring' : 'Secret key on this device'}>
+            <code className="text-xs" data-testid="settings-pubky">{state.pubky ?? 'none'}</code>
+          </Item>
+          <Item title="Homeserver" hint={state.remote_path}>
+            <span className="text-sm">{HOMESERVERS[hs] ?? <code className="text-xs">{hs.slice(0, 16)}…</code>}</span>
+          </Item>
+          {state.identity === 'key' && (
+            <Item title="Recovery phrase" hint="Restores this identity here or in Pubky Ring">
+              <Button variant="outline" size="sm" onClick={() => setPhraseOpen(true)}><KeyRoundIcon />Show</Button>
+            </Item>
+          )}
+        </div>
+      </section>
+
+      <section className="space-y-1">
+        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Vault</h3>
+        <div className="divide-y rounded-xl border px-4">
+          <Item title="Sync after every change" hint="Otherwise use the Sync button">
+            <Switch checked={!!state.auto_sync} onCheckedChange={(v) => set('auto_sync', String(v))} aria-label="Sync after every change" />
+          </Item>
+          <Item title="Lock after inactivity" hint="Applies to this app and to agents">
+            <Select value={String(state.unlock_ttl_secs ?? 28800)} onValueChange={(v) => set('unlock_ttl', `${v}s`)}>
+              <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+              <SelectContent>{TTLS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+            </Select>
+          </Item>
+          <Item title="File" hint="A standard KDBX 4 file; open it in any KeePass app">
+            <code className="text-xs">{state.vault_path}</code>
+          </Item>
+        </div>
+      </section>
+
+      <section className="space-y-1">
+        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Agents</h3>
+        <div className="divide-y rounded-xl border px-4">
+          <Item title="One-time codes" hint="Let agents get TOTP codes with pkc totp">
+            <Switch checked={!!state.allow_totp} onCheckedChange={(v) => set('allow_totp', String(v))} aria-label="One-time codes" />
+          </Item>
+          <Item title="Bind secrets to their website" hint="pkc http only sends an entry's secret to its own website unless hosts are set">
+            <Switch checked={!!state.bind_to_entry_host} onCheckedChange={(v) => set('bind_to_entry_host', String(v))} aria-label="Bind secrets to their website" />
+          </Item>
+        </div>
+      </section>
+
+      <p className="text-muted-foreground text-xs">pkc {state.version} · {state.shell} · {state.home}</p>
+
+      <Dialog open={phraseOpen} onOpenChange={(o) => { setPhraseOpen(o); if (!o) { setPhrase(undefined); setPw(''); setErr(undefined) } }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Recovery phrase</DialogTitle></DialogHeader>
+          {phrase ? (
+            <div className="grid grid-cols-3 gap-2">
+              {phrase.split(' ').map((w, i) => (
+                <div key={i} className="bg-muted rounded-lg px-3 py-2 font-mono text-sm">
+                  <span className="text-muted-foreground mr-2 text-xs">{i + 1}</span>{w}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <form
+              id="phrase-form"
+              className="space-y-2"
+              onSubmit={async (e) => {
+                e.preventDefault()
+                try { setPhrase((await api.phrase(pw)).phrase) } catch (x) { setErr(x instanceof Error ? x.message : String(x)) }
+              }}
+            >
+              <Label htmlFor="pp">Confirm with your master password</Label>
+              <Input id="pp" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
+              {err && <p className="text-destructive text-sm">{err}</p>}
+            </form>
+          )}
+          <DialogFooter>
+            {!phrase && <Button type="submit" form="phrase-form" disabled={!pw}>Show</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

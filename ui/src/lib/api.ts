@@ -1,0 +1,165 @@
+// One transport for both shells: Tauri `invoke` in the desktop app, HTTP to `pkc web` in a browser.
+
+export type AppState = {
+  version: string
+  configured: boolean
+  home: string
+  unlocked: boolean
+  agent: { running: boolean; hosted: boolean }
+  shell: 'desktop' | 'web'
+  pubky?: string
+  homeserver?: string
+  homeserver_key?: string
+  identity?: 'key' | 'ring' | 'none'
+  testnet?: boolean
+  vault_path?: string
+  remote_path?: string
+  auto_sync?: boolean
+  unlock_ttl_secs?: number
+  allow_totp?: boolean
+  bind_to_entry_host?: boolean
+  entries?: number
+  last_sync?: string | null
+  idle_lock_in_secs?: number
+}
+
+export type EntryInfo = {
+  uuid: string
+  path: string
+  title: string
+  username: string | null
+  url: string | null
+  tags: string[]
+  fields: string[]
+  attachments: string[]
+  has_totp: boolean
+}
+
+export type Field = { name: string; value: string; protected: boolean }
+export type Policy = { cmds: string[] | null; hosts: string[] | null; reveal: boolean }
+
+export type EntryDetail = {
+  uuid: string
+  path: string
+  group: string
+  title: string
+  username: string
+  password: string
+  url: string
+  notes: string
+  otp: string
+  fields: Field[]
+  tags: string[]
+  attachments: { name: string; size: number }[]
+  policy: Policy
+  created: string | null
+  modified: string | null
+  history: number
+}
+
+export type EntryInput = Omit<EntryDetail, 'uuid' | 'path' | 'attachments' | 'created' | 'modified' | 'history'> & {
+  uuid?: string
+}
+
+export type SyncResult = { ok: boolean; message: string } | null
+
+export class ApiError extends Error {}
+
+const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+function webToken(): string {
+  const fromHash = new URLSearchParams(window.location.hash.slice(1)).get('token')
+  if (fromHash) {
+    sessionStorage.setItem('pkc-token', fromHash)
+    history.replaceState(null, '', window.location.pathname)
+    return fromHash
+  }
+  return sessionStorage.getItem('pkc-token') ?? ''
+}
+
+const token = isTauri ? '' : webToken()
+
+export async function call<T = unknown>(method: string, params: unknown = {}): Promise<T> {
+  if (isTauri) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    try {
+      return await invoke<T>('api', { method, params })
+    } catch (e) {
+      throw new ApiError(String(e))
+    }
+  }
+  const res = await fetch(`/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify(params),
+  })
+  const body = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
+    ok: boolean
+    result?: T
+    error?: string
+  }
+  if (!body.ok) throw new ApiError(body.error ?? 'request failed')
+  return body.result as T
+}
+
+export const shell: AppState['shell'] = isTauri ? 'desktop' : 'web'
+
+export const api = {
+  state: async () => ({ ...(await call<Omit<AppState, 'shell'>>('state')), shell }),
+  ringStart: (p: { homeserver: string; invite?: string }) => call<{ url: string; svg: string }>('setup.ring_start', p),
+  ringPoll: () => call<{ status: 'pending' | 'approved' | 'failed'; pubky?: string; error?: string }>('setup.ring_poll'),
+  setup: (p: {
+    homeserver: string
+    identity: 'new' | 'phrase' | 'ring'
+    phrase?: string
+    invite?: string
+    password: string
+    import_b64?: string
+    offline?: boolean
+  }) =>
+    call<{ pubky: string; recovery_phrase: string | null; vault_source: string; sync: string | null }>('setup.run', p),
+  unlock: (password: string) => call<{ unlocked: boolean; hosting_agent?: boolean }>('unlock', { password }),
+  lock: () => call('lock'),
+  entries: (filter?: string) => call<{ entries: EntryInfo[]; groups: string[] }>('entries', { filter }),
+  entry: (id: string) => call<EntryDetail>('entry.get', { id }),
+  save: (entry: EntryInput) => call<{ uuid: string; sync: SyncResult }>('entry.save', { entry }),
+  remove: (id: string) => call<{ sync: SyncResult }>('entry.delete', { id }),
+  totp: (id: string) => call<{ code: string; remaining: number; period: number }>('entry.totp', { id }),
+  attachment: (id: string, name: string) => call<{ b64: string }>('attachment.get', { id, name }),
+  attach: (id: string, name: string, b64: string) => call<{ sync: SyncResult }>('attachment.add', { id, name, b64 }),
+  detach: (id: string, name: string) => call<{ sync: SyncResult }>('attachment.remove', { id, name }),
+  generate: (length: number, symbols: boolean) => call<{ password: string }>('generate', { length, symbols }),
+  sync: () => call<{ message: string }>('sync'),
+  setSetting: (key: string, value: string) => call('settings.set', { key, value }),
+  audit: (limit = 200) => call<{ lines: string[] }>('audit', { limit }),
+  phrase: (password: string) => call<{ phrase: string }>('identity.phrase', { password }),
+}
+
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(file)
+  })
+}
+
+export function downloadBase64(name: string, b64: string) {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+  const url = URL.createObjectURL(new Blob([bytes]))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+let clearTimer: ReturnType<typeof setTimeout> | undefined
+/** Copy a value and clear the clipboard after 30 s. */
+export async function copySecret(value: string) {
+  await navigator.clipboard.writeText(value)
+  clearTimeout(clearTimer)
+  clearTimer = setTimeout(() => {
+    navigator.clipboard.writeText('').catch(() => {})
+  }, 30_000)
+}

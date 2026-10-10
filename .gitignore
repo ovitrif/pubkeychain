@@ -8,3 +8,8 @@
 # already existing elements were commented out
 
 #/target
+/ui/node_modules
+/ui/dist
+/ui/test-results
+/ui/playwright-report
+/ui/e2e/screenshots

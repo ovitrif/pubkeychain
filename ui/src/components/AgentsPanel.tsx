@@ -1,0 +1,121 @@
+import { useEffect, useState } from 'react'
+import { BotIcon, CheckCircle2Icon, CircleDashedIcon, CopyIcon, RefreshCwIcon } from 'lucide-react'
+import { toast } from 'sonner'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { api, type AppState } from '@/lib/api'
+
+const SNIPPETS: Record<string, { label: string; code: string }> = {
+  cursor: { label: 'Cursor', code: '// ~/.cursor/mcp.json\n{ "mcpServers": { "pkc": { "command": "pkc", "args": ["mcp"] } } }' },
+  claude: { label: 'Claude Code', code: 'claude mcp add pkc -- pkc mcp' },
+  codex: { label: 'Codex', code: '# ~/.codex/config.toml\n[mcp_servers.pkc]\ncommand = "pkc"\nargs = ["mcp"]' },
+  cli: {
+    label: 'CLI',
+    code: [
+      'pkc run -e GITHUB_TOKEN=Dev/GitHub#token -- gh api user',
+      'pkc http https://api.openai.com/v1/models -H "Authorization: Bearer {{Dev/OpenAI#api_key}}"',
+      'pkc totp Dev/AWS',
+    ].join('\n'),
+  },
+}
+
+function Code({ code }: { code: string }) {
+  return (
+    <div className="bg-muted relative rounded-lg">
+      <pre className="overflow-x-auto p-4 pr-12 font-mono text-xs leading-relaxed">{code}</pre>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="absolute top-2 right-2"
+        aria-label="Copy"
+        onClick={() => navigator.clipboard.writeText(code.replace(/^(\/\/|#) .*\n/, '')).then(() => toast('Copied'))}
+      >
+        <CopyIcon />
+      </Button>
+    </div>
+  )
+}
+
+function parse(line: string) {
+  const [ts, kind, ...rest] = line.split(' ')
+  const t = Number(ts)
+  return { time: Number.isFinite(t) ? new Date(t * 1000) : null, kind: kind ?? '', detail: rest.join(' ') }
+}
+
+export function AgentsPanel({ state }: { state: AppState }) {
+  const [lines, setLines] = useState<string[]>([])
+  const load = () => api.audit(300).then((r) => setLines(r.lines.slice().reverse()))
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 5000)
+    return () => clearInterval(t)
+  }, [])
+
+  const serving = state.agent.running
+  return (
+    <div className="mx-auto max-w-3xl space-y-8 p-8" data-testid="agents-panel">
+      <div className="flex items-start gap-4">
+        <div className="bg-primary/10 rounded-xl p-3"><BotIcon className="text-primary size-6" /></div>
+        <div className="flex-1 space-y-1">
+          <h2 className="text-xl font-semibold">Agents</h2>
+          <p className="text-muted-foreground text-sm">
+            While the vault is unlocked, agents on this computer can use secrets through <code>pkc</code>. They get
+            the result of a command or request with the secret redacted, never the secret itself.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border p-4">
+          <p className="text-muted-foreground text-xs">Agent socket</p>
+          <p className="mt-1 flex items-center gap-2 font-medium" data-testid="agent-status">
+            {serving ? <CheckCircle2Icon className="text-primary size-4" /> : <CircleDashedIcon className="size-4" />}
+            {serving ? (state.agent.hosted ? 'Served by this app' : 'Served by pkc unlock') : 'Not running'}
+          </p>
+        </div>
+        <div className="rounded-xl border p-4">
+          <p className="text-muted-foreground text-xs">Locks after idle</p>
+          <p className="mt-1 font-medium">{Math.round((state.unlock_ttl_secs ?? 0) / 3600)} h</p>
+        </div>
+        <div className="rounded-xl border p-4">
+          <p className="text-muted-foreground text-xs">Entries available</p>
+          <p className="mt-1 font-medium">{state.entries ?? 0}</p>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <h3 className="font-medium">Connect an agent</h3>
+        <Tabs defaultValue="cursor">
+          <TabsList>
+            {Object.entries(SNIPPETS).map(([k, s]) => <TabsTrigger key={k} value={k}>{s.label}</TabsTrigger>)}
+          </TabsList>
+          {Object.entries(SNIPPETS).map(([k, s]) => (
+            <TabsContent key={k} value={k} className="mt-3"><Code code={s.code} /></TabsContent>
+          ))}
+        </Tabs>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-medium">Activity</h3>
+          <Button variant="ghost" size="sm" onClick={load}><RefreshCwIcon />Refresh</Button>
+        </div>
+        <div className="divide-y rounded-xl border" data-testid="audit">
+          {lines.length === 0 && <p className="text-muted-foreground p-4 text-sm">No agent activity yet.</p>}
+          {lines.slice(0, 100).map((l, i) => {
+            const e = parse(l)
+            const variant = e.kind === 'DENY' ? 'destructive' : e.kind === 'ALLOW' ? 'default' : 'secondary'
+            return (
+              <div key={i} className="flex items-center gap-3 px-4 py-2 text-sm">
+                <span className="text-muted-foreground w-36 shrink-0 text-xs tabular-nums">{e.time?.toLocaleString() ?? ''}</span>
+                <Badge variant={variant} className="w-20 justify-center">{e.kind}</Badge>
+                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={e.detail}>{e.detail}</span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -1,3 +1,4 @@
+pub mod app;
 pub mod config;
 pub mod daemon;
 pub mod identity;
@@ -11,3 +12,4 @@ pub mod sync;
 pub mod tui;
 pub mod unlock;
 pub mod vault;
+pub mod web;

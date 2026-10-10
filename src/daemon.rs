@@ -22,16 +22,40 @@ pub fn socket_path() -> Result<PathBuf> {
     Ok(config::home()?.join("agent.sock"))
 }
 
-struct State {
-    cfg: Config,
-    db: Database,
-    creds: Credentials,
-    last_used: Instant,
-    ttl: Duration,
+/// An unlocked vault in memory, shared by the agent socket and the desktop/web UI.
+pub struct State {
+    pub(crate) cfg: Config,
+    pub(crate) db: Database,
+    pub(crate) creds: Credentials,
+    pub(crate) last_used: Instant,
+    pub(crate) ttl: Duration,
     session: Option<pubky::PubkySession>,
-    last_sync: Option<String>,
+    pub(crate) last_sync: Option<String>,
     /// Hash of the vault file as this daemon last read or wrote it.
     disk_hash: String,
+    /// Set once the vault is locked; holders must drop their handle.
+    pub(crate) closed: bool,
+    pub(crate) stop: Arc<tokio::sync::Notify>,
+}
+
+pub type Shared = Arc<Mutex<State>>;
+
+/// Open the vault into a shared unlocked state.
+pub fn open(cfg: Config, creds: Credentials, ttl: Duration) -> Result<Shared> {
+    let disk_hash = file_hash(&cfg.vault_path);
+    let db = vault::open_file(&cfg.vault_path, &creds)?;
+    Ok(Arc::new(Mutex::new(State {
+        cfg,
+        db,
+        creds,
+        last_used: Instant::now(),
+        ttl,
+        session: None,
+        last_sync: None,
+        disk_hash,
+        closed: false,
+        stop: Arc::new(tokio::sync::Notify::new()),
+    })))
 }
 
 fn file_hash(path: &std::path::Path) -> String {
@@ -42,7 +66,7 @@ fn file_hash(path: &std::path::Path) -> String {
 
 impl State {
     /// Pick up edits made to the vault file by another program (KeePassXC, a sync from another pkc).
-    fn refresh_from_disk(&mut self) -> Result<()> {
+    pub(crate) fn refresh_from_disk(&mut self) -> Result<()> {
         let now = file_hash(&self.cfg.vault_path);
         if now != self.disk_hash && !now.is_empty() {
             self.db = vault::open_file(&self.cfg.vault_path, &self.creds).context(
@@ -54,7 +78,7 @@ impl State {
         Ok(())
     }
 
-    async fn session(&mut self) -> Result<pubky::PubkySession> {
+    pub(crate) async fn session(&mut self) -> Result<pubky::PubkySession> {
         if let Some(s) = &self.session {
             return Ok(s.clone());
         }
@@ -63,7 +87,7 @@ impl State {
         Ok(s)
     }
 
-    async fn sync_now(&mut self) -> Result<String> {
+    pub(crate) async fn sync_now(&mut self) -> Result<String> {
         let session = match self.session().await {
             Ok(s) => s,
             Err(e) => return Err(e),
@@ -89,7 +113,7 @@ impl State {
         Ok(msg)
     }
 
-    fn persist(&mut self) -> Result<()> {
+    pub(crate) fn persist(&mut self) -> Result<()> {
         let bytes = vault::save_bytes(&mut self.db, &self.creds)?;
         config::write_private(&self.cfg.vault_path, &bytes)?;
         self.disk_hash = vault::sha256_hex(&bytes);
@@ -104,7 +128,7 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-fn audit(line: &str) {
+pub(crate) fn audit(line: &str) {
     let Ok(home) = config::home() else { return };
     let path = home.join("audit.log");
     let mut opts = std::fs::OpenOptions::new();
@@ -208,14 +232,14 @@ fn check_policy(state: &State, r: &SecretRef, purpose: &Purpose) -> Result<()> {
     Ok(())
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn generate_password(len: usize) -> Zeroizing<String> {
+pub(crate) fn generate_password(len: usize) -> Zeroizing<String> {
     use rand::Rng;
     const CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_.!@#%+=";
     let mut rng = rand::rngs::OsRng;
@@ -247,6 +271,9 @@ async fn handle(state: &Arc<Mutex<State>>, req: Request) -> (Response, bool) {
     let mut st = state.lock().await;
     st.last_used = Instant::now();
     let result: Result<Response> = async {
+        if st.closed {
+            bail!(LOCKED_MSG);
+        }
         st.refresh_from_disk()?;
         Ok(match req {
             Request::Status => Response::Status(Status {
@@ -397,15 +424,19 @@ pub async fn serve(
     ttl: Duration,
     ready: impl FnOnce(Result<()>),
 ) -> Result<()> {
-    let disk_hash = file_hash(&cfg.vault_path);
-    let db = match vault::open_file(&cfg.vault_path, &creds) {
-        Ok(db) => db,
+    let shared = match open(cfg, creds, ttl) {
+        Ok(s) => s,
         Err(e) => {
             let msg = format!("{e:#}");
             ready(Err(e));
             bail!(msg);
         }
     };
+    serve_shared(shared, ready).await
+}
+
+/// Serve an already unlocked state on the agent socket until it is locked or idles past its TTL.
+pub async fn serve_shared(state: Shared, ready: impl FnOnce(Result<()>)) -> Result<()> {
     let sock = socket_path()?;
     config::ensure_private_dir(sock.parent().context("socket dir")?)?;
     if sock.exists() {
@@ -420,18 +451,18 @@ pub async fn serve(
     let old = unsafe { libc::umask(0o077) };
     let listener = UnixListener::bind(&sock);
     unsafe { libc::umask(old) };
-    let listener = listener.with_context(|| format!("bind {}", sock.display()))?;
+    let listener = match listener.with_context(|| format!("bind {}", sock.display())) {
+        Ok(l) => l,
+        Err(e) => {
+            ready(Err(anyhow!("{e:#}")));
+            return Err(e);
+        }
+    };
+    let (ttl, stop) = {
+        let st = state.lock().await;
+        (st.ttl, st.stop.clone())
+    };
     audit(&format!("UNLOCK ttl={}s", ttl.as_secs()));
-    let state = Arc::new(Mutex::new(State {
-        cfg,
-        db,
-        creds,
-        last_used: Instant::now(),
-        ttl,
-        session: None,
-        last_sync: None,
-        disk_hash,
-    }));
     ready(Ok(()));
 
     let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
@@ -450,8 +481,12 @@ pub async fn serve(
                 }
             }
             _ = rx.recv() => { audit("LOCK by request"); break; }
+            _ = stop.notified() => { audit("LOCK from the app"); break; }
             _ = tick.tick() => {
                 let st = state.lock().await;
+                if st.closed {
+                    break;
+                }
                 if st.last_used.elapsed() > st.ttl {
                     audit("LOCK idle timeout");
                     break;
@@ -461,9 +496,21 @@ pub async fn serve(
         }
     }
     let _ = std::fs::remove_file(&sock);
-    // Dropping the state zeroizes protected values held by keepass and the credentials.
-    drop(state);
+    state.lock().await.close();
     Ok(())
+}
+
+impl State {
+    /// Lock: forget the decrypted vault and credentials.
+    pub(crate) fn close(&mut self) {
+        self.closed = true;
+        self.db = Database::new();
+        self.creds = Credentials {
+            password: None,
+            keyfile: None,
+        };
+        self.session = None;
+    }
 }
 
 /// Client side: send one request to the running daemon.

@@ -459,6 +459,287 @@ pub fn add_attachment(db: &mut Database, path: &str, name: &str, data: Vec<u8>) 
     Ok(())
 }
 
+pub fn remove_attachment(db: &mut Database, path: &str, name: &str) -> Result<()> {
+    let id = find_entry_id(db, path)?;
+    let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
+    entry.edit_tracking(|t| {
+        t.as_mut().remove_attachment_by_name(name);
+    });
+    Ok(())
+}
+
+/// Group paths (`Work/Infra`), excluding the recycle bin and the root.
+pub fn groups(db: &Database) -> Vec<String> {
+    let bin = db.recycle_bin().map(|g| g.id());
+    let mut out: Vec<String> = db
+        .iter_all_groups()
+        .filter(|g| g.id() != db.root().id())
+        .filter(|g| bin.is_none_or(|b| !ancestry(db, g.id()).contains(&b)))
+        .map(|g| group_path(&g).join("/"))
+        .collect();
+    out.sort();
+    out
+}
+
+const STANDARD_FIELDS: [&str; 6] = [
+    fields::TITLE,
+    fields::USERNAME,
+    fields::PASSWORD,
+    fields::URL,
+    fields::NOTES,
+    fields::OTP,
+];
+const POLICY_FIELDS: [&str; 3] = [POLICY_CMDS, POLICY_HOSTS, POLICY_REVEAL];
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+pub struct Field {
+    pub name: String,
+    pub value: String,
+    pub protected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+pub struct Policy {
+    pub cmds: Option<Vec<String>>,
+    pub hosts: Option<Vec<String>>,
+    pub reveal: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Attachment {
+    pub name: String,
+    pub size: usize,
+}
+
+/// Everything about an entry, secret values included: for the human UI only, never for agents.
+#[derive(Debug, Clone, Serialize)]
+pub struct EntryDetail {
+    pub uuid: String,
+    pub path: String,
+    pub group: String,
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub url: String,
+    pub notes: String,
+    pub otp: String,
+    pub fields: Vec<Field>,
+    pub tags: Vec<String>,
+    pub attachments: Vec<Attachment>,
+    pub policy: Policy,
+    pub created: Option<String>,
+    pub modified: Option<String>,
+    pub history: usize,
+}
+
+pub fn entry_detail(entry: &EntryRef<'_>) -> EntryDetail {
+    let get = |k: &str| entry.get(k).unwrap_or("").to_string();
+    let mut custom: Vec<Field> = entry
+        .fields
+        .iter()
+        .filter(|(k, _)| {
+            !STANDARD_FIELDS.contains(&k.as_str()) && !POLICY_FIELDS.contains(&k.as_str())
+        })
+        .map(|(k, v)| Field {
+            name: k.clone(),
+            value: v.get().clone(),
+            protected: v.is_protected(),
+        })
+        .collect();
+    custom.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut attachments: Vec<Attachment> = entry
+        .attachments_named()
+        .map(|(n, a)| Attachment {
+            name: n.to_string(),
+            size: a.data.get().len(),
+        })
+        .collect();
+    attachments.sort_by(|a, b| a.name.cmp(&b.name));
+    let ts =
+        |t: Option<chrono::NaiveDateTime>| t.map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+    EntryDetail {
+        uuid: entry.id().uuid().to_string(),
+        path: entry_path(entry),
+        group: group_path(&entry.parent()).join("/"),
+        title: get(fields::TITLE),
+        username: get(fields::USERNAME),
+        password: get(fields::PASSWORD),
+        url: get(fields::URL),
+        notes: get(fields::NOTES),
+        otp: get(fields::OTP),
+        fields: custom,
+        tags: entry.tags.clone(),
+        attachments,
+        policy: Policy {
+            cmds: policy_list(entry, POLICY_CMDS),
+            hosts: policy_list(entry, POLICY_HOSTS),
+            reveal: policy_flag(entry, POLICY_REVEAL),
+        },
+        created: ts(entry.times.creation),
+        modified: ts(entry.times.last_modification),
+        history: entry
+            .history
+            .as_ref()
+            .map(|h| h.get_entries().len())
+            .unwrap_or(0),
+    }
+}
+
+/// A full entry as edited in the UI; saving replaces every field (absent custom fields are removed).
+#[derive(Debug, Clone, serde::Deserialize, Default)]
+#[serde(default)]
+pub struct EntryInput {
+    pub uuid: Option<String>,
+    pub group: String,
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub url: String,
+    pub notes: String,
+    pub otp: String,
+    pub fields: Vec<Field>,
+    pub tags: Vec<String>,
+    pub policy: Policy,
+}
+
+pub fn save_entry(db: &mut Database, input: &EntryInput) -> Result<EntryId> {
+    let title = input.title.trim();
+    if title.is_empty() {
+        bail!("an entry needs a title");
+    }
+    if title.contains('/') || title.contains('#') {
+        bail!("titles cannot contain `/` or `#`");
+    }
+    let otp = if input.otp.trim().is_empty() {
+        None
+    } else {
+        Some(otp_uri(&input.otp)?)
+    };
+    for f in &input.fields {
+        let n = f.name.trim();
+        if n.is_empty() || STANDARD_FIELDS.contains(&n) || POLICY_FIELDS.contains(&n) {
+            bail!("invalid custom field name `{n}`");
+        }
+    }
+    let parts: Vec<&str> = input
+        .group
+        .split('/')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let group_id = ensure_group_path(db, &parts);
+    let join = |v: &Option<Vec<String>>| {
+        v.as_ref()
+            .map(|l| {
+                l.iter()
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .filter(|s| !s.is_empty())
+    };
+    let cmds = join(&input.policy.cmds);
+    let hosts = join(&input.policy.hosts);
+    let apply = |t: &mut dyn FnMut(&str, Option<Value<String>>)| {
+        t(fields::TITLE, Some(Value::unprotected(title.to_string())));
+        t(
+            fields::USERNAME,
+            Some(Value::unprotected(input.username.clone())),
+        );
+        t(
+            fields::PASSWORD,
+            Some(Value::protected(input.password.clone())),
+        );
+        t(fields::URL, Some(Value::unprotected(input.url.clone())));
+        t(fields::NOTES, Some(Value::unprotected(input.notes.clone())));
+        t(fields::OTP, otp.clone().map(Value::protected));
+        t(POLICY_CMDS, cmds.clone().map(Value::unprotected));
+        t(POLICY_HOSTS, hosts.clone().map(Value::unprotected));
+        t(
+            POLICY_REVEAL,
+            input
+                .policy
+                .reveal
+                .then(|| Value::unprotected("true".to_string())),
+        );
+        for f in &input.fields {
+            let v = if f.protected {
+                Value::protected(f.value.clone())
+            } else {
+                Value::unprotected(f.value.clone())
+            };
+            t(f.name.trim(), Some(v));
+        }
+    };
+    let keep: Vec<String> = input
+        .fields
+        .iter()
+        .map(|f| f.name.trim().to_string())
+        .collect();
+    let existing = match &input.uuid {
+        Some(u) if !u.is_empty() => Some(find_entry_id(db, u)?),
+        _ => None,
+    };
+    let id = match existing {
+        Some(id) => {
+            let current_parent = db
+                .entry(id)
+                .map(|e| e.parent().id())
+                .ok_or_else(|| anyhow!("entry vanished"))?;
+            let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
+            let mut move_err = None;
+            entry.edit_tracking(|t| {
+                let stale: Vec<String> = t
+                    .fields
+                    .keys()
+                    .filter(|k| {
+                        !STANDARD_FIELDS.contains(&k.as_str())
+                            && !POLICY_FIELDS.contains(&k.as_str())
+                    })
+                    .filter(|k| !keep.contains(k))
+                    .cloned()
+                    .collect();
+                for k in stale {
+                    t.fields.remove(&k);
+                }
+                apply(&mut |k, v| match v {
+                    Some(v) => t.set(k, v),
+                    None => {
+                        t.fields.remove(k);
+                    }
+                });
+                t.tags = input.tags.clone();
+                if current_parent != group_id
+                    && let Err(e) = t.move_to(group_id)
+                {
+                    move_err = Some(anyhow!("{e}"));
+                }
+            });
+            if let Some(e) = move_err {
+                return Err(e);
+            }
+            id
+        }
+        None => {
+            let mut group = db
+                .group_mut(group_id)
+                .ok_or_else(|| anyhow!("group vanished"))?;
+            let mut entry = group.add_entry();
+            apply(&mut |k, v| {
+                if let Some(v) = v {
+                    entry.set(k, v)
+                }
+            });
+            entry.tags = input.tags.clone();
+            entry.id()
+        }
+    };
+    Ok(id)
+}
+
 /// Merge `other` into `db` (KeePass-style, newest change wins per entry, history kept).
 pub fn merge(db: &mut Database, other: &Database) -> Result<usize> {
     let log = db.merge(other).map_err(|e| anyhow!("merge failed: {e}"))?;

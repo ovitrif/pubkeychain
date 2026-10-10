@@ -167,6 +167,25 @@ impl Config {
     }
 
     /// Resolve the homeserver preset to a public key string.
+    /// Change one setting by name, as `pkc config set` and the app settings screen do.
+    pub fn set_key(&mut self, key: &str, value: &str) -> Result<()> {
+        match key {
+            "homeserver" => self.homeserver = resolve_homeserver(value)?,
+            "remote_path" => self.remote_path = value.to_string(),
+            "vault_path" => self.vault_path = PathBuf::from(value),
+            "keyfile" => {
+                self.keyfile = (!value.is_empty()).then(|| PathBuf::from(value));
+            }
+            "auto_sync" => self.auto_sync = value.parse()?,
+            "unlock_ttl" => self.unlock_ttl_secs = crate::unlock::parse_duration(value)?.as_secs(),
+            "allow_totp" => self.agent.allow_totp = value.parse()?,
+            "bind_to_entry_host" => self.agent.bind_to_entry_host = value.parse()?,
+            other => anyhow::bail!("unknown config key `{other}`"),
+        }
+        self.remote_path()?;
+        Ok(())
+    }
+
     pub fn homeserver_key(&self) -> Result<String> {
         resolve_homeserver(&self.homeserver)
     }

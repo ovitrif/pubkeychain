@@ -1,0 +1,461 @@
+//! The API behind the desktop and web apps: one JSON `call(method, params)` used by both
+//! the Tauri command and the `pkc web` HTTP server.
+//!
+//! The UI is a human surface: after the user unlocks with the master password it may read
+//! secret values. Unlocking also hosts the agent socket (unless another agent already runs),
+//! so `pkc run`, `pkc http` and `pkc mcp` share the same in-memory vault.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use base64::Engine as _;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::Mutex;
+use zeroize::Zeroizing;
+
+use crate::config::{self, Config, IdentityKind};
+use crate::daemon::{self, Shared};
+use crate::onboard::{self, IdentityChoice, Plan, VaultChoice};
+use crate::vault::{self, EntryInput};
+use crate::{identity, secrets, unlock};
+
+const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
+
+enum Ring {
+    Pending,
+    Approved(String),
+    Failed(String),
+}
+
+#[derive(Default)]
+struct Inner {
+    unlocked: Option<Shared>,
+    hosting_agent: bool,
+    ring: Option<Arc<Mutex<Ring>>>,
+}
+
+pub struct App {
+    inner: Mutex<Inner>,
+    host_agent: bool,
+}
+
+fn param<T: for<'de> Deserialize<'de>>(params: &Value, key: &str) -> Result<T> {
+    serde_json::from_value(params.get(key).cloned().unwrap_or(Value::Null))
+        .with_context(|| format!("bad or missing parameter `{key}`"))
+}
+
+fn opt_str(params: &Value, key: &str) -> Option<String> {
+    params
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+impl App {
+    pub fn new(host_agent: bool) -> Self {
+        Self {
+            inner: Mutex::new(Inner::default()),
+            host_agent,
+        }
+    }
+
+    pub async fn call(&self, method: &str, params: Value) -> Result<Value> {
+        match method {
+            "state" => self.state().await,
+            "setup.ring_start" => self.ring_start(&params).await,
+            "setup.ring_poll" => self.ring_poll().await,
+            "setup.run" => self.setup(&params).await,
+            "unlock" => self.unlock(&params).await,
+            "lock" => self.lock().await,
+            "generate" => {
+                let length: Option<usize> = param(&params, "length")?;
+                let symbols: Option<bool> = param(&params, "symbols")?;
+                Ok(
+                    json!({ "password": generate(length.unwrap_or(24), symbols.unwrap_or(true)).as_str() }),
+                )
+            }
+            "audit" => {
+                let limit: Option<usize> = param(&params, "limit")?;
+                let text =
+                    std::fs::read_to_string(config::home()?.join("audit.log")).unwrap_or_default();
+                let lines: Vec<&str> = text.lines().collect();
+                let start = lines.len().saturating_sub(limit.unwrap_or(200));
+                Ok(json!({ "lines": lines[start..] }))
+            }
+            _ => self.with_vault(method, &params).await,
+        }
+    }
+
+    /// The unlocked state, or an error once it was locked (by TTL, `pkc lock` or the UI).
+    async fn shared(&self) -> Result<Shared> {
+        let mut inner = self.inner.lock().await;
+        let Some(shared) = inner.unlocked.clone() else {
+            bail!("locked");
+        };
+        let mut st = shared.lock().await;
+        if !st.closed && st.last_used.elapsed() > st.ttl {
+            daemon::audit("LOCK idle timeout");
+            st.close();
+            st.stop.notify_one();
+        }
+        if st.closed {
+            drop(st);
+            inner.unlocked = None;
+            inner.hosting_agent = false;
+            bail!("locked");
+        }
+        drop(st);
+        Ok(shared)
+    }
+
+    async fn state(&self) -> Result<Value> {
+        let configured = Config::exists();
+        let cfg = if configured {
+            Config::load().ok()
+        } else {
+            None
+        };
+        let unlocked = self.shared().await.ok();
+        let hosting = self.inner.lock().await.hosting_agent;
+        let mut out = json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "configured": configured,
+            "home": config::home()?.display().to_string(),
+            "unlocked": unlocked.is_some(),
+            "agent": { "running": daemon::is_running().await, "hosted": hosting },
+        });
+        if let Some(cfg) = &cfg {
+            out["pubky"] = json!(cfg.pubky);
+            out["homeserver"] = json!(cfg.homeserver);
+            out["homeserver_key"] = json!(cfg.homeserver_key().ok());
+            out["identity"] = json!(match cfg.identity {
+                Some(IdentityKind::Key) => "key",
+                Some(IdentityKind::Grant) => "ring",
+                None => "none",
+            });
+            out["testnet"] = json!(cfg.testnet);
+            out["vault_path"] = json!(cfg.vault_path.display().to_string());
+            out["remote_path"] = json!(cfg.remote_path);
+            out["auto_sync"] = json!(cfg.auto_sync);
+            out["unlock_ttl_secs"] = json!(cfg.unlock_ttl_secs);
+            out["allow_totp"] = json!(cfg.agent.allow_totp);
+            out["bind_to_entry_host"] = json!(cfg.agent.bind_to_entry_host);
+        }
+        if let Some(shared) = unlocked {
+            let st = shared.lock().await;
+            out["entries"] = json!(vault::list(&st.db, None).len());
+            out["last_sync"] = json!(st.last_sync);
+            out["idle_lock_in_secs"] =
+                json!(st.ttl.saturating_sub(st.last_used.elapsed()).as_secs());
+        }
+        Ok(out)
+    }
+
+    fn setup_config(params: &Value) -> Result<Config> {
+        let homeserver = opt_str(params, "homeserver").unwrap_or_else(|| "staging".into());
+        let testnet = params
+            .get("testnet")
+            .and_then(Value::as_bool)
+            .unwrap_or(homeserver == "testnet");
+        let mut cfg = Config::new(&homeserver, Config::default_vault_path()?);
+        cfg.homeserver = if testnet {
+            config::TESTNET_HOMESERVER.to_string()
+        } else {
+            config::resolve_homeserver(&homeserver)?
+        };
+        cfg.testnet = testnet;
+        Ok(cfg)
+    }
+
+    async fn ring_start(&self, params: &Value) -> Result<Value> {
+        if Config::exists() {
+            bail!("already set up");
+        }
+        config::ensure_private_dir(&config::home()?)?;
+        let cfg = Self::setup_config(params)?;
+        let flow = identity::start_ring_flow(&cfg, opt_str(params, "invite"))?;
+        let url = flow.authorization_url().to_string();
+        let svg = qrcode::QrCode::new(url.as_bytes())
+            .map(|c| {
+                c.render::<qrcode::render::svg::Color<'_>>()
+                    .min_dimensions(240, 240)
+                    .quiet_zone(true)
+                    .build()
+            })
+            .unwrap_or_default();
+        let ring = Arc::new(Mutex::new(Ring::Pending));
+        self.inner.lock().await.ring = Some(ring.clone());
+        tokio::spawn(async move {
+            let result = identity::finish_ring_flow(flow).await;
+            *ring.lock().await = match result {
+                Ok((pk, _)) => Ring::Approved(pk.to_string()),
+                Err(e) => Ring::Failed(format!("{e:#}")),
+            };
+        });
+        Ok(json!({ "url": url, "svg": svg }))
+    }
+
+    async fn ring_poll(&self) -> Result<Value> {
+        let Some(ring) = self.inner.lock().await.ring.clone() else {
+            bail!("no Ring sign-in in progress");
+        };
+        Ok(match &*ring.lock().await {
+            Ring::Pending => json!({ "status": "pending" }),
+            Ring::Approved(pk) => json!({ "status": "approved", "pubky": pk }),
+            Ring::Failed(e) => json!({ "status": "failed", "error": e }),
+        })
+    }
+
+    async fn setup(&self, params: &Value) -> Result<Value> {
+        if Config::exists() {
+            bail!("already set up ({})", Config::path()?.display());
+        }
+        let cfg = Self::setup_config(params)?;
+        config::ensure_private_dir(&config::home()?)?;
+        let offline = params
+            .get("offline")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let invite = opt_str(params, "invite");
+        let password: String = param(params, "password")?;
+        let kind = opt_str(params, "identity").unwrap_or_else(|| "new".into());
+        let identity = match kind.as_str() {
+            "new" => IdentityChoice::New { invite },
+            "phrase" => IdentityChoice::Phrase {
+                phrase: Zeroizing::new(
+                    opt_str(params, "phrase")
+                        .ok_or_else(|| anyhow!("enter the 12-word recovery phrase"))?
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .to_lowercase(),
+                ),
+                invite,
+            },
+            "ring" => {
+                let pubky = match self.ring_poll().await?.get("pubky").and_then(Value::as_str) {
+                    Some(p) => p.to_string(),
+                    None => bail!("approve the sign-in in Pubky Ring first"),
+                };
+                IdentityChoice::RingGrant { pubky }
+            }
+            other => bail!("unknown identity choice `{other}`"),
+        };
+        let mut import_path: Option<PathBuf> = None;
+        let vault_choice = match opt_str(params, "import_b64") {
+            Some(b64) => {
+                let path = config::home()?.join("import.kdbx");
+                config::write_private(&path, &B64.decode(b64).context("import file")?)?;
+                import_path = Some(path.clone());
+                VaultChoice::Import(path)
+            }
+            None => VaultChoice::Auto,
+        };
+        let plan = Plan {
+            homeserver: cfg.homeserver.clone(),
+            testnet: cfg.testnet,
+            vault_path: cfg.vault_path.clone(),
+            keyfile: None,
+            identity,
+            vault: vault_choice,
+            password: Zeroizing::new(password),
+            sync: !offline,
+        };
+        let result = onboard::run(plan).await;
+        if let Some(p) = import_path {
+            let _ = std::fs::remove_file(p);
+        }
+        let outcome = match result {
+            Ok(o) => o,
+            Err(e) => {
+                // Leave no half-made profile behind so the user can retry.
+                let _ = std::fs::remove_file(Config::path()?);
+                return Err(e);
+            }
+        };
+        self.inner.lock().await.ring = None;
+        Ok(json!({
+            "pubky": outcome.pubky,
+            "recovery_phrase": outcome.recovery_phrase.as_ref().map(|p| p.as_str()),
+            "vault_source": outcome.vault_source,
+            "sync": outcome.sync,
+        }))
+    }
+
+    async fn unlock(&self, params: &Value) -> Result<Value> {
+        if self.shared().await.is_ok() {
+            return Ok(json!({ "unlocked": true }));
+        }
+        let cfg = Config::load()?;
+        let password: String = param(params, "password")?;
+        let creds = unlock::credentials(&cfg, Zeroizing::new(password))?;
+        let ttl = Duration::from_secs(cfg.unlock_ttl_secs.max(60));
+        let shared =
+            daemon::open(cfg, creds, ttl).inspect_err(|_| daemon::audit("UNLOCK-FAILED app"))?;
+        let mut hosting = false;
+        if self.host_agent && !daemon::is_running().await {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let s = shared.clone();
+            tokio::spawn(async move {
+                let _ = daemon::serve_shared(s, move |r| {
+                    let _ = tx.send(r.is_ok());
+                })
+                .await;
+            });
+            hosting = rx.await.unwrap_or(false);
+        } else {
+            daemon::audit("UNLOCK app");
+        }
+        let mut inner = self.inner.lock().await;
+        inner.unlocked = Some(shared);
+        inner.hosting_agent = hosting;
+        Ok(json!({ "unlocked": true, "hosting_agent": hosting }))
+    }
+
+    async fn lock(&self) -> Result<Value> {
+        let mut inner = self.inner.lock().await;
+        if let Some(shared) = inner.unlocked.take() {
+            let mut st = shared.lock().await;
+            if !st.closed {
+                st.close();
+                st.stop.notify_one();
+                if !inner.hosting_agent {
+                    daemon::audit("LOCK app");
+                }
+            }
+        }
+        inner.hosting_agent = false;
+        Ok(json!({ "unlocked": false }))
+    }
+
+    async fn with_vault(&self, method: &str, params: &Value) -> Result<Value> {
+        let shared = self.shared().await?;
+        let mut st = shared.lock().await;
+        st.last_used = Instant::now();
+        st.refresh_from_disk()?;
+        let id = || -> Result<String> { param(params, "id") };
+        let out = match method {
+            "entries" => json!({
+                "entries": vault::list(&st.db, opt_str(params, "filter").as_deref()),
+                "groups": vault::groups(&st.db),
+            }),
+            "entry.get" => json!(vault::entry_detail(&vault::find_entry(&st.db, &id()?)?)),
+            "entry.save" => {
+                let input: EntryInput = param(params, "entry")?;
+                let eid = vault::save_entry(&mut st.db, &input)?;
+                st.persist()?;
+                let path = st
+                    .db
+                    .entry(eid)
+                    .map(|e| vault::entry_path(&e))
+                    .unwrap_or_default();
+                daemon::audit(&format!("WRITE {path} (app)"));
+                json!({ "uuid": eid.uuid().to_string(), "sync": auto_sync(&mut st).await })
+            }
+            "entry.delete" => {
+                let id = id()?;
+                vault::remove(&mut st.db, &id)?;
+                st.persist()?;
+                daemon::audit(&format!("REMOVE {id} (app)"));
+                json!({ "sync": auto_sync(&mut st).await })
+            }
+            "entry.totp" => {
+                let entry = vault::find_entry(&st.db, &id()?)?;
+                let otp = entry
+                    .get_otp()
+                    .map_err(|e| anyhow!("no usable TOTP: {e}"))?;
+                let code = otp.value_now().map_err(|e| anyhow!("{e}"))?;
+                json!({
+                    "code": code.code,
+                    "remaining": code.valid_for.as_secs(),
+                    "period": code.period.as_secs(),
+                })
+            }
+            "attachment.get" => {
+                let name: String = param(params, "name")?;
+                let v = vault::resolve(
+                    &st.db,
+                    &vault::SecretRef {
+                        entry: id()?,
+                        field: format!("attachment:{name}"),
+                    },
+                )?;
+                json!({ "b64": B64.encode(v.as_slice()) })
+            }
+            "attachment.add" => {
+                let name: String = param(params, "name")?;
+                let data = B64.decode(param::<String>(params, "b64")?)?;
+                vault::add_attachment(&mut st.db, &id()?, &name, data)?;
+                st.persist()?;
+                json!({ "sync": auto_sync(&mut st).await })
+            }
+            "attachment.remove" => {
+                let name: String = param(params, "name")?;
+                vault::remove_attachment(&mut st.db, &id()?, &name)?;
+                st.persist()?;
+                json!({ "sync": auto_sync(&mut st).await })
+            }
+            "sync" => json!({ "message": st.sync_now().await? }),
+            "settings.set" => {
+                let key: String = param(params, "key")?;
+                let value: String = param(params, "value")?;
+                let mut cfg = Config::load()?;
+                cfg.set_key(&key, &value)?;
+                cfg.save()?;
+                if key == "unlock_ttl" {
+                    st.ttl = Duration::from_secs(cfg.unlock_ttl_secs.max(60));
+                }
+                st.cfg = cfg;
+                json!({ "saved": key })
+            }
+            "identity.phrase" => {
+                let password: String = param(params, "password")?;
+                let ok =
+                    st.creds.password.as_ref().is_some_and(|p| {
+                        daemon::constant_time_eq(p.as_bytes(), password.as_bytes())
+                    });
+                if !ok {
+                    bail!("wrong master password");
+                }
+                let phrase = secrets::load(secrets::RECOVERY_PHRASE)?.ok_or_else(|| {
+                    anyhow!("no recovery phrase on this device (signed in with Ring?)")
+                })?;
+                json!({ "phrase": phrase.as_str() })
+            }
+            other => bail!("unknown method `{other}`"),
+        };
+        Ok(out)
+    }
+}
+
+async fn auto_sync(st: &mut daemon::State) -> Value {
+    if !st.cfg.auto_sync || st.cfg.identity.is_none() {
+        return Value::Null;
+    }
+    match st.sync_now().await {
+        Ok(m) => json!({ "ok": true, "message": m }),
+        Err(e) => json!({ "ok": false, "message": format!("{e:#}") }),
+    }
+}
+
+fn generate(len: usize, symbols: bool) -> Zeroizing<String> {
+    use rand::Rng;
+    const ALNUM: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    const SYMS: &[u8] = b"-_.!@#%+=?";
+    let set: Vec<u8> = if symbols {
+        [ALNUM, SYMS].concat()
+    } else {
+        ALNUM.to_vec()
+    };
+    let mut rng = rand::rngs::OsRng;
+    Zeroizing::new(
+        (0..len.clamp(8, 128))
+            .map(|_| set[rng.gen_range(0..set.len())] as char)
+            .collect(),
+    )
+}

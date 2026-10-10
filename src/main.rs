@@ -239,6 +239,18 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ConfigCmd,
     },
+    /// Open the app in your browser (served on 127.0.0.1 only)
+    Web {
+        /// Port to listen on (0 picks a free one)
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Print the link instead of opening the browser
+        #[arg(long)]
+        no_open: bool,
+        /// Do not serve agents (`pkc run`/`http`/`mcp`) while the app is unlocked
+        #[arg(long)]
+        no_agent: bool,
+    },
     /// Change the vault's master password
     Passwd {
         #[command(flatten)]
@@ -892,25 +904,7 @@ async fn real_main() -> Result<i32> {
             match cmd {
                 ConfigCmd::Show => print!("{}", toml::to_string_pretty(&cfg)?),
                 ConfigCmd::Set { key, value } => {
-                    match key.as_str() {
-                        "homeserver" => cfg.homeserver = config::resolve_homeserver(&value)?,
-                        "remote_path" => cfg.remote_path = value,
-                        "vault_path" => cfg.vault_path = PathBuf::from(value),
-                        "keyfile" => {
-                            cfg.keyfile = if value.is_empty() {
-                                None
-                            } else {
-                                Some(PathBuf::from(value))
-                            }
-                        }
-                        "auto_sync" => cfg.auto_sync = value.parse()?,
-                        "unlock_ttl" => {
-                            cfg.unlock_ttl_secs = unlock::parse_duration(&value)?.as_secs()
-                        }
-                        "allow_totp" => cfg.agent.allow_totp = value.parse()?,
-                        "bind_to_entry_host" => cfg.agent.bind_to_entry_host = value.parse()?,
-                        other => bail!("unknown config key `{other}`"),
-                    }
+                    cfg.set_key(&key, &value)?;
                     cfg.remote_path()?;
                     cfg.save()?;
                     println!(
@@ -919,6 +913,11 @@ async fn real_main() -> Result<i32> {
                 }
             }
         }
+        Cmd::Web {
+            port,
+            no_open,
+            no_agent,
+        } => pubkeychain::web::serve(port, !no_open, !no_agent).await?,
         Cmd::Passwd { pw } => {
             let cfg = Config::load()?;
             let current = unlock::read_password(&pw.source(), "Current master password: ")?;
