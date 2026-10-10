@@ -79,6 +79,11 @@ impl App {
                     json!({ "password": generate(length.unwrap_or(24), symbols.unwrap_or(true)).as_str() }),
                 )
             }
+            "qr.decode" => {
+                let bytes = B64.decode(param::<String>(&params, "b64")?).context("image data")?;
+                Ok(json!({ "text": crate::qr::decode(&bytes)? }))
+            }
+            "qr.scan_screen" => Ok(json!({ "text": crate::qr::scan_screen().await? })),
             "audit" => {
                 let limit: Option<usize> = param(&params, "limit")?;
                 let text =
@@ -128,6 +133,7 @@ impl App {
             "home": config::home()?.display().to_string(),
             "unlocked": unlocked.is_some(),
             "agent": { "running": daemon::is_running().await, "hosted": hosting },
+            "can_scan_screen": cfg!(target_os = "macos"),
         });
         if let Some(cfg) = &cfg {
             out["pubky"] = json!(cfg.pubky);
@@ -404,7 +410,7 @@ impl App {
             "settings.set" => {
                 let key: String = param(params, "key")?;
                 let value: String = param(params, "value")?;
-                let mut cfg = Config::load()?;
+                let mut cfg = Config::load_vault(&st.cfg.vault)?;
                 cfg.set_key(&key, &value)?;
                 cfg.save()?;
                 if key == "unlock_ttl" {

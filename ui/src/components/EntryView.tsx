@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { TotpRing, useTotp } from '@/components/Totp'
+import { cn } from '@/lib/utils'
 import { api, copySecret, downloadBase64, external, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
 
 
@@ -55,7 +56,7 @@ function Row({
   const [shown, setShown] = useState(false)
   if (!value) return null
   return (
-    <div className="group grid grid-cols-[7.5rem_1fr_auto] items-center gap-3 py-2">
+    <div className="group grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 py-2 @lg:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
       <div className="text-muted-foreground truncate text-sm">{label}</div>
       <div className={`min-w-0 truncate text-sm ${mono || secret ? 'font-mono' : ''}`} data-testid={testid}>
         {secret && !shown ? '••••••••••••' : href ? (
@@ -96,12 +97,15 @@ function refFor(path: string, field?: string) {
 
 export function EntryView({
   entry,
+  inline,
   allowTotp,
   onEdit,
   onChanged,
   onDeleted,
 }: {
   entry: EntryDetail
+  /** Rendered under its list row (mini mode): grows with its content instead of filling the pane. */
+  inline?: boolean
   allowTotp: boolean
   onEdit: () => void
   onChanged: () => void
@@ -120,8 +124,8 @@ export function EntryView({
   }
 
   return (
-    <div className="flex h-full flex-col" data-testid="entry-view">
-      <div className="flex items-start justify-between gap-4 border-b px-6 py-5">
+    <div className={cn('@container flex flex-col', !inline && 'h-full')} data-testid="entry-view">
+      <div className={cn('flex items-start justify-between gap-4 border-b px-4 @lg:px-6', inline ? 'py-3' : 'py-5')}>
         <div className="min-w-0">
           <p className="text-muted-foreground truncate text-xs">{entry.group || 'Root'}</p>
           <h2 className="truncate text-xl font-semibold" data-testid="entry-title">{entry.title}</h2>
@@ -137,12 +141,12 @@ export function EntryView({
         </div>
       </div>
 
-      <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
+      <div className={cn('flex-1 space-y-6 px-4 py-4 @lg:px-6', !inline && 'overflow-y-auto')}>
         <div className="divide-y">
           <Row label="Username" value={entry.username} testid="username" />
           <Row label="Password" value={entry.password} secret testid="password" />
           {entry.otp && (
-            <div className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-3 py-2">
+            <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 py-2 @lg:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
               <div className="text-muted-foreground text-sm">One-time code</div>
               <div className="flex items-center gap-2">
                 {allowTotp ? (

@@ -45,7 +45,17 @@ pub fn migrate(target: Backend) -> Result<usize> {
     let current = backend();
     let mut moved = 0;
     if current != target {
-        for name in ALL {
+        let mut names: Vec<String> = ALL.iter().map(|s| s.to_string()).collect();
+        if let Ok(cfg) = config::Config::load() {
+            for v in cfg.vault_names() {
+                if let Ok(c) = cfg.for_vault(&v) {
+                    names.push(master_password(&c));
+                }
+            }
+        }
+        names.sort();
+        names.dedup();
+        for name in &names {
             if let Some(v) = load(name)? {
                 with_backend(target, || store(name, &v))?;
                 delete(name)?;
@@ -167,4 +177,13 @@ fn keychain_delete(_: &str) -> Result<()> {
 pub const IDENTITY_SECRET: &str = "identity-secret";
 pub const GRANT_SECRET: &str = "grant-secret";
 pub const MASTER_PASSWORD: &str = "master-password";
+
+/// The remembered master password's item for one vault (`pkc unlock --remember`).
+pub fn master_password(cfg: &config::Config) -> String {
+    if cfg.vault == config::MAIN_VAULT {
+        MASTER_PASSWORD.to_string()
+    } else {
+        format!("{MASTER_PASSWORD}-{}", cfg.vault)
+    }
+}
 pub const RECOVERY_PHRASE: &str = "recovery-phrase";

@@ -7,7 +7,7 @@ use pubkeychain::app::App;
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
@@ -45,6 +45,34 @@ fn show(handle: &AppHandle) {
     }
 }
 
+/// A small always-on-top password generator; needs neither the main window nor an unlocked vault.
+fn show_generator(handle: &AppHandle) {
+    if let Some(w) = handle.get_webview_window("generator") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let built = WebviewWindowBuilder::new(handle, "generator", WebviewUrl::App("index.html#generator".into()))
+        .title("Generate password")
+        .inner_size(380.0, 250.0)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .center()
+        .focused(true);
+    #[cfg(target_os = "macos")]
+    let built = built
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0));
+    #[cfg(not(target_os = "macos"))]
+    let built = built.decorations(false);
+    let built = built.build();
+    if let Err(e) = built {
+        eprintln!("pkc: cannot open the generator: {e}");
+    }
+}
+
 /// `--pkc-home=DIR` and `--secret-backend=file` select a profile, like `PKC_HOME` does for the CLI.
 fn apply_profile_args() {
     for arg in std::env::args().skip(1) {
@@ -71,11 +99,13 @@ fn main() {
         .setup(move |app| {
             let status = MenuItem::with_id(app, "status", "Locked", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open Pubkeychain", true, None::<&str>)?;
+            let generator =
+                MenuItem::with_id(app, "generator", "Generate password…", true, None::<&str>)?;
             let lock = MenuItem::with_id(app, "lock", "Lock vault", false, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit (stops agent access)", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&status, &PredefinedMenuItem::separator(app)?, &open, &lock, &PredefinedMenuItem::separator(app)?, &quit],
+                &[&status, &PredefinedMenuItem::separator(app)?, &open, &generator, &lock, &PredefinedMenuItem::separator(app)?, &quit],
             )?;
             let core_status = core.clone();
             let handle_status = app.handle().clone();
@@ -107,6 +137,7 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |handle, event| match event.id().as_ref() {
                     "open" => show(handle),
+                    "generator" => show_generator(handle),
                     "lock" => {
                         let core = core_menu.clone();
                         tauri::async_runtime::spawn(async move {
@@ -143,7 +174,9 @@ fn main() {
         })
         .on_window_event(|window, event| {
             // Closing the window keeps the vault (and agent access) alive in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
                 let _ = window.hide();
                 api.prevent_close();
             }

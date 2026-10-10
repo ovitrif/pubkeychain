@@ -20,6 +20,9 @@ use zeroize::Zeroizing;
     after_help = "Start with `pkc setup`. Secret references look like `Group/Title` (password) or `Group/Title#field`."
 )]
 struct Cli {
+    /// Work on this vault instead of the default one (see `pkc vault list`)
+    #[arg(long, global = true, env = "PKC_VAULT", value_name = "NAME")]
+    vault: Option<String>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -56,8 +59,8 @@ enum Cmd {
         #[arg(long, default_value = "staging")]
         homeserver: String,
         /// Local vault path (default: $PKC_HOME/vault.kdbx)
-        #[arg(long)]
-        vault: Option<PathBuf>,
+        #[arg(long = "vault-path")]
+        vault_path: Option<PathBuf>,
         /// Import an existing .kdbx instead of creating a new one
         #[arg(long)]
         import: Option<PathBuf>,
@@ -118,7 +121,7 @@ enum Cmd {
         #[command(flatten)]
         pw: PasswordArgs,
     },
-    /// Lock the vault (stop the agent)
+    /// Lock every vault (or only `--vault NAME`) and stop their agents
     Lock {
         /// Also forget a remembered master password
         #[arg(long)]
@@ -251,6 +254,11 @@ enum Cmd {
         #[arg(long)]
         no_agent: bool,
     },
+    /// Create, list, switch and remove vaults (all under the same identity)
+    Vault {
+        #[command(subcommand)]
+        cmd: VaultCmd,
+    },
     /// Change the vault's master password
     Passwd {
         #[command(flatten)]
@@ -291,6 +299,29 @@ enum IdentityCmd {
 }
 
 #[derive(Subcommand)]
+enum VaultCmd {
+    /// List vaults: here and, for a synced identity, on the homeserver
+    #[command(alias = "ls")]
+    List,
+    /// Create a vault with its own master password, or add one this identity already has on the homeserver
+    New {
+        name: String,
+        /// Start from an existing KeePass file
+        #[arg(long)]
+        import: Option<PathBuf>,
+        /// Make it the default vault
+        #[arg(long = "default")]
+        make_default: bool,
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+    /// Make a vault the default for commands and unprefixed references
+    Use { name: String },
+    /// Remove a vault from this device (the homeserver copy stays)
+    Remove { name: String },
+}
+
+#[derive(Subcommand)]
 enum ConfigCmd {
     Show,
     /// Set a key: homeserver, remote_path, vault_path, keyfile, auto_sync, unlock_ttl, allow_totp, bind_to_entry_host
@@ -317,22 +348,27 @@ fn ok_message(resp: Response) -> Result<String> {
 
 async fn agent(cfg: &Config, req: Request) -> Result<Response> {
     unlock::ensure_unlocked(cfg).await?;
-    daemon::request(&req).await
+    daemon::request_to(cfg, &req).await
 }
 
 async fn unlock_interactive_if_needed(cfg: &Config) -> Result<()> {
-    if daemon::is_running().await {
+    if daemon::is_running_for(cfg).await {
         return Ok(());
     }
     if unlock::ensure_unlocked(cfg).await.is_ok() {
         return Ok(());
     }
     if std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
-        let pw = unlock::read_password(&PasswordSource::Prompt, "Master password: ")?;
+        let prompt = if cfg.vault == config::MAIN_VAULT {
+            "Master password: ".to_string()
+        } else {
+            format!("Master password of `{}`: ", cfg.vault)
+        };
+        let pw = unlock::read_password(&PasswordSource::Prompt, &prompt)?;
         unlock::spawn_daemon(cfg, &pw, Duration::from_secs(cfg.unlock_ttl_secs))?;
         return Ok(());
     }
-    bail!(daemon::LOCKED_MSG)
+    bail!(daemon::locked_msg(cfg))
 }
 
 fn read_stdin_line() -> Result<Zeroizing<String>> {
@@ -356,13 +392,16 @@ async fn main() {
 
 async fn real_main() -> Result<i32> {
     let cli = Cli::parse();
+    if let Some(v) = &cli.vault {
+        config::select_vault(v);
+    }
     match cli.cmd {
         Cmd::Setup => {
             tui::run().await?;
         }
         Cmd::Init {
             homeserver,
-            vault: vault_path,
+            vault_path,
             import,
             keyfile,
             new_identity,
@@ -537,11 +576,12 @@ async fn real_main() -> Result<i32> {
                 }
                 None => Duration::from_secs(cfg.unlock_ttl_secs),
             };
-            if daemon::is_running().await && !foreground {
+            if daemon::is_running_for(&cfg).await && !foreground {
                 println!("already unlocked");
                 return Ok(0);
             }
-            let password = match (&pw.source(), secrets::load(secrets::MASTER_PASSWORD)?) {
+            let remembered = secrets::master_password(&cfg);
+            let password = match (&pw.source(), secrets::load(&remembered)?) {
                 (PasswordSource::Prompt, Some(saved)) if !remember => saved,
                 (src, _) => unlock::read_password(src, "Master password: ")?,
             };
@@ -550,7 +590,7 @@ async fn real_main() -> Result<i32> {
                     &cfg.vault_path,
                     &unlock::credentials(&cfg, password.clone())?,
                 )?;
-                secrets::store(secrets::MASTER_PASSWORD, &password)?;
+                secrets::store(&remembered, &password)?;
                 eprintln!(
                     "master password remembered ({:?} backend); agents can now unlock headless",
                     secrets::backend()
@@ -568,8 +608,13 @@ async fn real_main() -> Result<i32> {
                 .await?;
             } else {
                 unlock::spawn_daemon(&cfg, &password, ttl)?;
+                let which = if cfg.vault == config::MAIN_VAULT {
+                    String::new()
+                } else {
+                    format!(" `{}`", cfg.vault)
+                };
                 println!(
-                    "unlocked; agent locks after {} of inactivity",
+                    "unlocked{which}; agent locks after {} of inactivity",
                     humanize(ttl)
                 );
             }
@@ -602,14 +647,28 @@ async fn real_main() -> Result<i32> {
             .await?;
         }
         Cmd::Lock { forget } => {
-            if forget {
-                secrets::delete(secrets::MASTER_PASSWORD)?;
+            let cfg = Config::load()?;
+            let names = match &cli.vault {
+                Some(v) => vec![v.clone()],
+                None => cfg.vault_names(),
+            };
+            let mut locked = Vec::new();
+            for name in names {
+                let vc = cfg.for_vault(&name)?;
+                if forget {
+                    secrets::delete(&secrets::master_password(&vc))?;
+                }
+                if daemon::is_running_for(&vc).await {
+                    ok_message(daemon::request_to(&vc, &Request::Lock).await?)?;
+                    locked.push(name);
+                }
             }
-            if daemon::is_running().await {
-                ok_message(daemon::request(&Request::Lock).await?)?;
+            if locked.is_empty() {
+                println!("already locked");
+            } else if cfg.vaults.is_empty() {
                 println!("locked");
             } else {
-                println!("already locked");
+                println!("locked {}", locked.join(", "));
             }
         }
         Cmd::Status => {
@@ -628,18 +687,28 @@ async fn real_main() -> Result<i32> {
                 cfg.homeserver_key()?,
                 if cfg.testnet { " (testnet)" } else { "" }
             );
+            if !cfg.vaults.is_empty() {
+                let mut parts = Vec::new();
+                for name in cfg.vault_names() {
+                    let vc = cfg.for_vault(&name)?;
+                    let state = if daemon::is_running_for(&vc).await { "unlocked" } else { "locked" };
+                    let mark = if name == cfg.vault { "*" } else { "" };
+                    parts.push(format!("{name}{mark} ({state})"));
+                }
+                println!("vaults:      {}", parts.join(", "));
+            }
             println!("remote:      {}", cfg.remote_path);
             println!("vault:       {}", cfg.vault_path.display());
             println!(
                 "headless:    {}",
-                if secrets::load(secrets::MASTER_PASSWORD)?.is_some() {
+                if secrets::load(&secrets::master_password(&cfg))?.is_some() {
                     "master password remembered"
                 } else {
                     "off"
                 }
             );
-            if daemon::is_running().await {
-                if let Response::Status(s) = daemon::request(&Request::Status).await? {
+            if daemon::is_running_for(&cfg).await {
+                if let Response::Status(s) = daemon::request_to(&cfg, &Request::Status).await? {
                     println!(
                         "agent:       unlocked, {} entries, idle lock {}",
                         s.entries,
@@ -673,7 +742,7 @@ async fn real_main() -> Result<i32> {
         Cmd::Ls { filter, json } => {
             let cfg = Config::load()?;
             unlock_interactive_if_needed(&cfg).await?;
-            match daemon::request(&Request::List { filter }).await? {
+            match daemon::request_to(&cfg, &Request::List { filter }).await? {
                 Response::Entries { entries } => {
                     if json {
                         println!("{}", serde_json::to_string_pretty(&entries)?);
@@ -698,9 +767,9 @@ async fn real_main() -> Result<i32> {
             }
         }
         Cmd::Show { entry } => {
-            let cfg = Config::load()?;
+            let (cfg, entry) = ops::route(&entry)?;
             unlock_interactive_if_needed(&cfg).await?;
-            match daemon::request(&Request::Show { entry }).await? {
+            match daemon::request_to(&cfg, &Request::Show { entry }).await? {
                 Response::Entry { entry } => println!("{}", serde_json::to_string_pretty(&entry)?),
                 Response::Error { message } => bail!(message),
                 other => bail!("unexpected agent response: {other:?}"),
@@ -711,7 +780,7 @@ async fn real_main() -> Result<i32> {
             reveal,
             pw,
         } => {
-            let cfg = Config::load()?;
+            let (cfg, _) = ops::route(&reference)?;
             unlock_interactive_if_needed(&cfg).await?;
             let master_password = if reveal {
                 Some(
@@ -745,7 +814,7 @@ async fn real_main() -> Result<i32> {
             hosts,
             revealable,
         } => {
-            let cfg = Config::load()?;
+            let (cfg, path) = ops::route(&path)?;
             let password = if secret_stdin {
                 Some(read_stdin_line()?.to_string())
             } else if prompt {
@@ -790,19 +859,19 @@ async fn real_main() -> Result<i32> {
             unlock_interactive_if_needed(&cfg).await?;
             println!(
                 "{}",
-                ok_message(daemon::request(&Request::Upsert { entry }).await?)?
+                ok_message(daemon::request_to(&cfg, &Request::Upsert { entry }).await?)?
             );
         }
         Cmd::Rm { entry } => {
-            let cfg = Config::load()?;
+            let (cfg, entry) = ops::route(&entry)?;
             unlock_interactive_if_needed(&cfg).await?;
             println!(
                 "{}",
-                ok_message(daemon::request(&Request::Remove { entry }).await?)?
+                ok_message(daemon::request_to(&cfg, &Request::Remove { entry }).await?)?
             );
         }
         Cmd::Attach { entry, file, name } => {
-            let cfg = Config::load()?;
+            let (cfg, entry) = ops::route(&entry)?;
             let data = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
             let name = name.unwrap_or_else(|| {
                 file.file_name()
@@ -821,8 +890,6 @@ async fn real_main() -> Result<i32> {
             stdin,
             command,
         } => {
-            let cfg = Config::load()?;
-            unlock::ensure_unlocked(&cfg).await?;
             let env = env
                 .iter()
                 .map(|s| parse_kv(s))
@@ -841,8 +908,6 @@ async fn real_main() -> Result<i32> {
             body,
             include,
         } => {
-            let cfg = Config::load()?;
-            unlock::ensure_unlocked(&cfg).await?;
             return ops::http(ops::HttpSpec {
                 method,
                 url,
@@ -853,8 +918,6 @@ async fn real_main() -> Result<i32> {
             .await;
         }
         Cmd::Totp { entry } => {
-            let cfg = Config::load()?;
-            unlock::ensure_unlocked(&cfg).await?;
             let r = if entry.contains('#') {
                 entry
             } else {
@@ -907,9 +970,7 @@ async fn real_main() -> Result<i32> {
                     cfg.set_key(&key, &value)?;
                     cfg.remote_path()?;
                     cfg.save()?;
-                    println!(
-                        "saved; run `pkc lock && pkc unlock` for a running agent to pick it up"
-                    );
+                    println!("saved");
                 }
             }
         }
@@ -934,28 +995,84 @@ async fn real_main() -> Result<i32> {
             if new.len() < 8 && cfg.keyfile.is_none() {
                 bail!("choose a master password of at least 8 characters");
             }
-            if daemon::is_running().await {
-                ok_message(daemon::request(&Request::Lock).await?)?;
+            if daemon::is_running_for(&cfg).await {
+                ok_message(daemon::request_to(&cfg, &Request::Lock).await?)?;
             }
             let new_creds = unlock::credentials(&cfg, new.clone())?;
             let bytes = vault::save_bytes(&mut db, &new_creds)?;
             config::write_private(&cfg.vault_path, &bytes)?;
-            if secrets::load(secrets::MASTER_PASSWORD)?.is_some() {
-                secrets::store(secrets::MASTER_PASSWORD, &new)?;
+            let remembered = secrets::master_password(&cfg);
+            if secrets::load(&remembered)?.is_some() {
+                secrets::store(&remembered, &new)?;
             }
             println!("master password changed");
             if cfg.auto_sync && cfg.identity.is_some() {
                 let session = identity::session(&cfg).await?;
                 sync::push_bytes(&session, cfg.remote_path()?, bytes.clone()).await?;
-                let mut state = sync::SyncState::load()?;
+                let mut state = sync::SyncState::load(&cfg)?;
                 state.base_hash = Some(vault::sha256_hex(&bytes));
-                state.save()?;
+                state.save(&cfg)?;
                 println!(
                     "homeserver copy updated; other devices need the new password on their next sync"
                 );
             }
             println!("the agent was locked; run `pkc unlock`");
         }
+        Cmd::Vault { cmd } => match cmd {
+            VaultCmd::List => {
+                let cfg = Config::load()?;
+                for name in cfg.vault_names() {
+                    let vc = cfg.for_vault(&name)?;
+                    let state = if daemon::is_running_for(&vc).await { "unlocked" } else { "locked" };
+                    let mark = if name == cfg.default_name() { "  (default)" } else { "" };
+                    println!("{name}  {state}  {}{mark}", vc.remote_path);
+                }
+                match pubkeychain::vaults::remote_only(&cfg).await {
+                    Ok(names) => {
+                        for name in names {
+                            println!("{name}  on the homeserver; add it with `pkc vault new {name}`");
+                        }
+                    }
+                    Err(e) => eprintln!("pkc: cannot list the homeserver's vaults: {e:#}"),
+                }
+            }
+            VaultCmd::New { name, import, make_default, pw } => {
+                let import = match import {
+                    Some(p) => Some(std::fs::read(&p).with_context(|| format!("read {}", p.display()))?),
+                    None => None,
+                };
+                let password = unlock::read_password(&pw.source(), &format!("Master password for `{name}`: "))?;
+                if matches!(pw.source(), PasswordSource::Prompt) && import.is_none() {
+                    let again = unlock::read_password(&PasswordSource::Prompt, "Repeat it: ")?;
+                    if *again != *password {
+                        bail!("passwords do not match");
+                    }
+                }
+                let out = pubkeychain::vaults::create(&name, password, import).await?;
+                let how = match out.source {
+                    "homeserver" => "downloaded from the homeserver",
+                    "imported" => "imported",
+                    _ => "created",
+                };
+                println!("vault `{}` {how}", out.name);
+                if let Some(s) = out.sync {
+                    println!("sync:   {s}");
+                }
+                if make_default {
+                    pubkeychain::vaults::set_default(&name)?;
+                    println!("`{name}` is now the default vault");
+                }
+                println!("use it: pkc --vault {name} unlock; references look like `{name}:Group/Title`");
+            }
+            VaultCmd::Use { name } => {
+                pubkeychain::vaults::set_default(&name)?;
+                println!("`{name}` is now the default vault");
+            }
+            VaultCmd::Remove { name } => {
+                pubkeychain::vaults::remove(&name).await?;
+                println!("removed `{name}` from this device; its homeserver copy is kept");
+            }
+        },
         Cmd::SecretBackend { backend } => {
             let target = if backend == "file" {
                 secrets::Backend::File

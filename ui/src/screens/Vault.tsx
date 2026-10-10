@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BotIcon,
   ChevronRightIcon,
@@ -19,14 +19,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AgentsPanel } from '@/components/AgentsPanel'
-import { Brand, shortPubky } from '@/components/Brand'
+import { Brand, Logo, shortPubky } from '@/components/Brand'
 import { EntryEditor, blankEntry } from '@/components/EntryEditor'
 import { EntryView } from '@/components/EntryView'
 import { Generator } from '@/components/Generator'
 import { SettingsPanel } from '@/components/SettingsPanel'
-import { api, overlayTitleBar, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
+import { api, copySecret, overlayTitleBar, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 type View = { kind: 'all' } | { kind: 'totp' } | { kind: 'group'; path: string } | { kind: 'agents' } | { kind: 'settings' }
@@ -54,6 +55,26 @@ function NavItem({ active, icon, label, count, depth = 0, onClick, testid }: {
   )
 }
 
+/** `wide`: sidebar, list and detail; `medium`: list and detail; `mini`: one column, details open under their row. */
+function useLayout() {
+  const [w, setW] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const on = () => setW(window.innerWidth)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  return w < 720 ? 'mini' : w < 1080 ? 'medium' : 'wide'
+}
+
+const viewKey = (v: View) => (v.kind === 'group' ? `group:${v.path}` : v.kind)
+const keyView = (k: string): View => (k.startsWith('group:') ? { kind: 'group', path: k.slice(6) } : ({ kind: k } as View))
+
+function editable(t: EventTarget | null) {
+  return t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
+}
+
+const mod = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl+'
+
 function syncAge(last?: string | null) {
   if (!last) return 'not synced yet'
   const [ts, ...rest] = last.split(' ')
@@ -72,6 +93,10 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
   const [editing, setEditing] = useState<EntryDetail | EntryInput>()
   const [genOpen, setGenOpen] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const layout = useLayout()
+  const search = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async () => {
     try {
@@ -109,6 +134,14 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     })
   }, [entries, view, query])
 
+  useEffect(() => {
+    if (query.trim() && visible.length && !visible.some((e) => e.uuid === selected)) setSelected(visible[0].uuid)
+  }, [query, visible, selected])
+
+  useEffect(() => {
+    list.current?.querySelector(`[data-entry="${selected}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selected, expanded])
+
   const counts = useMemo(() => {
     const m: Record<string, number> = {}
     for (const e of entries) {
@@ -138,18 +171,116 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
 
   const listView = view.kind === 'all' || view.kind === 'totp' || view.kind === 'group'
   const groupForNew = view.kind === 'group' ? view.path : ''
+  const mini = layout === 'mini'
+
+  async function copy(what: 'password' | 'username' | 'code') {
+    const e = detail?.uuid === selected ? detail : undefined
+    if (!e) return
+    if (what === 'code') {
+      if (!e.otp) return toast('No one-time code on this entry')
+      const { code } = await api.totp(e.uuid)
+      await navigator.clipboard.writeText(code)
+      return toast('Code copied')
+    }
+    const value = what === 'password' ? e.password || e.fields.find((f) => f.protected)?.value : e.username
+    if (!value) return toast(`No ${what} on this entry`)
+    await (what === 'password' ? copySecret(value) : navigator.clipboard.writeText(value))
+    toast(`${what === 'password' ? 'Password' : 'Username'} copied${what === 'password' ? '; the clipboard clears in 30 s' : ''}`)
+  }
+
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {})
+  keys.current = (e: KeyboardEvent) => {
+    if (editing || genOpen || document.querySelector('[role="dialog"]')) return
+    const meta = e.metaKey || e.ctrlKey
+    const inSearch = e.target === search.current
+    const inField = editable(e.target) && !inSearch
+    const k = e.key.toLowerCase()
+    if ((meta && (k === 'f' || k === 'k')) || (!inField && !inSearch && e.key === '/')) {
+      e.preventDefault()
+      search.current?.focus()
+      search.current?.select()
+      return
+    }
+    if (inField) return
+    if (meta && !e.shiftKey && !e.altKey) {
+      const action = { n: () => setEditing(blankEntry(groupForNew)), e: () => detail && setEditing(detail), l: async () => { await api.lock(); refresh() }, g: () => setGenOpen(true), b: () => copy('username'), t: () => copy('code') }[k]
+      if (k === 'c' && selected && !window.getSelection()?.toString() && !(inSearch && search.current!.selectionStart !== search.current!.selectionEnd)) {
+        e.preventDefault()
+        copy('password')
+      } else if (action) {
+        e.preventDefault()
+        action()
+      }
+      return
+    }
+    if (!listView) return
+    const i = visible.findIndex((x) => x.uuid === selected)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const next = visible[Math.min(visible.length - 1, Math.max(0, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))]
+      if (next) setSelected(next.uuid)
+    } else if (e.key === 'Enter' && selected) {
+      e.preventDefault()
+      if (mini) setExpanded((x) => !x)
+    } else if (e.key === 'Escape') {
+      if (inSearch && query) setQuery('')
+      else if (mini && expanded) setExpanded(false)
+      else (e.target as HTMLElement).blur?.()
+    } else if (!inSearch && e.key.length === 1 && !e.altKey && /\S/.test(e.key)) {
+      search.current?.focus()
+    }
+  }
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e)
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
+
+  const viewPicker = (
+    <Select value={viewKey(view)} onValueChange={(k) => setView(keyView(k))}>
+      <SelectTrigger size="sm" className="min-w-0 flex-1 border-none px-1 font-medium shadow-none" data-testid="view-picker">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">All entries · {entries.length}</SelectItem>
+        <SelectItem value="totp">One-time codes · {entries.filter((e) => e.has_totp).length}</SelectItem>
+        {groups.length > 0 && <SelectSeparator />}
+        {groups.map((g) => (
+          <SelectItem key={g} value={`group:${g}`}>
+            <span style={{ paddingLeft: `${(g.split('/').length - 1) * 0.75}rem` }}>{g.split('/').pop()} · {counts[g] ?? 0}</span>
+          </SelectItem>
+        ))}
+        <SelectSeparator />
+        <SelectItem value="agents">Agents</SelectItem>
+        <SelectItem value="settings">Settings</SelectItem>
+      </SelectContent>
+    </Select>
+  )
+
+  const entryView = (d: EntryDetail) => (
+    <EntryView
+      key={d.uuid}
+      entry={d}
+      inline={mini}
+      allowTotp={state.allow_totp !== false}
+      onEdit={() => setEditing(d)}
+      onChanged={() => { loadDetail(d.uuid); load() }}
+      onDeleted={() => { setSelected(undefined); setDetail(undefined); load() }}
+    />
+  )
 
   return (
     <div className="flex h-screen flex-col">
       <header
         data-tauri-drag-region={overlayTitleBar || undefined}
-        className={cn('flex items-center gap-4 border-b px-4 py-2.5', overlayTitleBar && 'pl-22 select-none')}
+        className={cn('flex items-center border-b py-2.5', mini ? 'gap-2 px-3' : 'gap-4 px-4', overlayTitleBar && (mini ? 'pl-20' : 'pl-22'), overlayTitleBar && 'select-none')}
       >
-        <Brand />
+        {mini ? <Logo className="size-6 shrink-0" /> : <Brand />}
         <div className="relative mx-auto w-full max-w-md">
           <SearchIcon className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
           <Input
-            placeholder="Search entries"
+            ref={search}
+            placeholder={mini ? 'Search' : `Search entries  (${mod}F)`}
             className="pl-9"
             value={query}
             onChange={(e) => {
@@ -191,7 +322,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-60 shrink-0 flex-col border-r p-3">
+        {layout === 'wide' && <aside className="flex w-60 shrink-0 flex-col border-r p-3">
           <div className="space-y-0.5">
             <NavItem testid="nav-all" active={view.kind === 'all'} icon={<LayersIcon className="size-4" />} label="All entries" count={entries.length} onClick={() => setView({ kind: 'all' })} />
             <NavItem active={view.kind === 'totp'} icon={<TimerIcon className="size-4" />} label="One-time codes" count={entries.filter((e) => e.has_totp).length} onClick={() => setView({ kind: 'totp' })} />
@@ -222,20 +353,22 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
               <span className="truncate">{state.pubky ? shortPubky(state.pubky) : 'local vault'}</span>
             </div>
           </div>
-        </aside>
+        </aside>}
 
         {listView ? (
           <>
-            <section className="flex w-80 shrink-0 flex-col border-r">
-              <div className="flex items-center justify-between px-4 py-3">
-                <h2 className="truncate text-sm font-medium">
-                  {view.kind === 'group' ? view.path : view.kind === 'totp' ? 'One-time codes' : 'All entries'}
-                </h2>
+            <section className={cn('flex flex-col', mini ? 'min-w-0 flex-1' : 'shrink-0 border-r', layout === 'medium' && 'w-72', layout === 'wide' && 'w-80')}>
+              <div className={cn('flex items-center justify-between gap-2 py-3', mini ? 'px-3' : 'px-4')}>
+                {layout === 'wide' ? (
+                  <h2 className="truncate text-sm font-medium">
+                    {view.kind === 'group' ? view.path : view.kind === 'totp' ? 'One-time codes' : 'All entries'}
+                  </h2>
+                ) : viewPicker}
                 <Button size="sm" onClick={() => setEditing(blankEntry(groupForNew))} data-testid="new-entry">
                   <PlusIcon />New
                 </Button>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" data-testid="entry-list">
+              <div ref={list} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" data-testid="entry-list" role="listbox" aria-label="Entries">
                 {visible.length === 0 && (
                   <div className="text-muted-foreground flex flex-col items-center gap-2 py-16 text-sm">
                     <KeyRoundIcon className="size-6 opacity-50" />
@@ -243,9 +376,15 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                   </div>
                 )}
                 {visible.map((e) => (
+                  <div key={e.uuid}>
                   <button
-                    key={e.uuid}
-                    onClick={() => setSelected(e.uuid)}
+                    data-entry={e.uuid}
+                    role="option"
+                    aria-selected={selected === e.uuid}
+                    onClick={() => {
+                      if (mini) setExpanded(selected !== e.uuid || !expanded)
+                      setSelected(e.uuid)
+                    }}
                     className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${selected === e.uuid ? 'bg-accent' : 'hover:bg-accent/50'}`}
                   >
                     <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold uppercase">
@@ -258,33 +397,36 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                       </p>
                     </div>
                     {e.has_totp && <Badge variant="outline" className="text-[10px]">2FA</Badge>}
-                    <ChevronRightIcon className="text-muted-foreground size-4 opacity-0 group-hover:opacity-100" />
+                    <ChevronRightIcon className={cn('text-muted-foreground size-4 transition-transform', mini && selected === e.uuid && expanded ? 'rotate-90' : 'opacity-0 group-hover:opacity-100')} />
                   </button>
+                  {mini && expanded && selected === e.uuid && detail?.uuid === e.uuid && (
+                    <div className="my-1 overflow-hidden rounded-xl border" data-testid="inline-detail">{entryView(detail)}</div>
+                  )}
+                  </div>
                 ))}
               </div>
-            </section>
-            <main className="min-w-0 flex-1">
-              {detail ? (
-                <EntryView
-                  key={detail.uuid}
-                  entry={detail}
-                  allowTotp={state.allow_totp !== false}
-                  onEdit={() => setEditing(detail)}
-                  onChanged={() => { loadDetail(detail.uuid); load() }}
-                  onDeleted={() => { setSelected(undefined); setDetail(undefined); load() }}
-                />
-              ) : (
-                <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 text-sm">
-                  <KeyRoundIcon className="size-8 opacity-30" />
-                  Select an entry
-                </div>
+              {visible.length > 0 && (
+                <p className="text-muted-foreground truncate border-t px-4 py-1.5 text-[11px]" data-testid="key-hints">
+                  ↑↓ move · {mini ? '⏎ open · ' : ''}{mod}C password · {mod}B username · {mod}T code
+                </p>
               )}
-            </main>
+            </section>
+            {!mini && (
+              <main className="min-w-0 flex-1">
+                {detail ? entryView(detail) : (
+                  <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 text-sm">
+                    <KeyRoundIcon className="size-8 opacity-30" />
+                    Select an entry
+                  </div>
+                )}
+              </main>
+            )}
           </>
-        ) : view.kind === 'agents' ? (
-          <main className="min-w-0 flex-1 overflow-y-auto"><AgentsPanel state={state} /></main>
         ) : (
-          <main className="min-w-0 flex-1 overflow-y-auto"><SettingsPanel state={state} refresh={refresh} /></main>
+          <main className="min-w-0 flex-1 overflow-y-auto">
+            {layout !== 'wide' && <div className="border-b px-3 py-2">{viewPicker}</div>}
+            {view.kind === 'agents' ? <AgentsPanel state={state} /> : <SettingsPanel state={state} refresh={refresh} />}
+          </main>
         )}
       </div>
 
@@ -293,6 +435,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
           open
           initial={editing}
           groups={groups}
+          canScanScreen={!!state.can_scan_screen}
           onClose={() => setEditing(undefined)}
           onSaved={(uuid) => {
             setEditing(undefined)

@@ -16,18 +16,18 @@ pub struct SyncState {
 }
 
 impl SyncState {
-    fn path() -> Result<std::path::PathBuf> {
-        Ok(config::home()?.join("sync.json"))
+    fn path(cfg: &Config) -> Result<std::path::PathBuf> {
+        cfg.vault_file("sync.json")
     }
-    pub fn load() -> Result<Self> {
-        let p = Self::path()?;
+    pub fn load(cfg: &Config) -> Result<Self> {
+        let p = Self::path(cfg)?;
         if !p.exists() {
             return Ok(Self::default());
         }
         Ok(serde_json::from_slice(&std::fs::read(p)?)?)
     }
-    pub fn save(&self) -> Result<()> {
-        config::write_private(&Self::path()?, &serde_json::to_vec_pretty(self)?)
+    pub fn save(&self, cfg: &Config) -> Result<()> {
+        config::write_private(&Self::path(cfg)?, &serde_json::to_vec_pretty(self)?)
     }
 }
 
@@ -105,7 +105,7 @@ pub async fn sync(
     creds: &Credentials,
 ) -> Result<SyncOutcome> {
     let path = cfg.remote_path()?;
-    let mut state = SyncState::load()?;
+    let mut state = SyncState::load(cfg)?;
     let local_bytes = std::fs::read(&cfg.vault_path)
         .with_context(|| format!("read {}", cfg.vault_path.display()))?;
     let local_hash = vault::sha256_hex(&local_bytes);
@@ -147,7 +147,7 @@ pub async fn sync(
         }
     };
     state.last_sync_unix = Some(now());
-    state.save()?;
+    state.save(cfg)?;
     Ok(outcome)
 }
 
@@ -158,10 +158,10 @@ pub async fn clone_remote(cfg: &Config, session: &PubkySession) -> Result<bool> 
         None => Ok(false),
         Some(bytes) => {
             config::write_private(&cfg.vault_path, &bytes)?;
-            let mut state = SyncState::load()?;
+            let mut state = SyncState::load(cfg)?;
             state.base_hash = Some(vault::sha256_hex(&bytes));
             state.last_sync_unix = Some(now());
-            state.save()?;
+            state.save(cfg)?;
             Ok(true)
         }
     }

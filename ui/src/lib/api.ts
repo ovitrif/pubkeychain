@@ -21,6 +21,7 @@ export type AppState = {
   entries?: number
   last_sync?: string | null
   idle_lock_in_secs?: number
+  can_scan_screen?: boolean
 }
 
 export type EntryInfo = {
@@ -130,6 +131,8 @@ export const api = {
   attachment: (id: string, name: string) => call<{ b64: string }>('attachment.get', { id, name }),
   attach: (id: string, name: string, b64: string) => call<{ sync: SyncResult }>('attachment.add', { id, name, b64 }),
   detach: (id: string, name: string) => call<{ sync: SyncResult }>('attachment.remove', { id, name }),
+  qrDecode: (b64: string) => call<{ text: string }>('qr.decode', { b64 }),
+  qrScanScreen: () => call<{ text: string | null }>('qr.scan_screen'),
   generate: (length: number, symbols: boolean) => call<{ password: string }>('generate', { length, symbols }),
   sync: () => call<{ message: string }>('sync'),
   setSetting: (key: string, value: string) => call('settings.set', { key, value }),

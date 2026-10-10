@@ -60,7 +60,9 @@ pub fn spawn_daemon(cfg: &Config, password: &str, ttl: Duration) -> Result<()> {
     )?;
     let exe = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(exe);
-    cmd.arg("daemon")
+    cmd.arg("--vault")
+        .arg(&cfg.vault)
+        .arg("daemon")
         .arg("--ttl-secs")
         .arg(ttl.as_secs().to_string());
     cmd.stdin(Stdio::piped())
@@ -96,14 +98,14 @@ pub fn spawn_daemon(cfg: &Config, password: &str, ttl: Duration) -> Result<()> {
 
 /// Make sure an agent is running; start one from a remembered master password if allowed.
 pub async fn ensure_unlocked(cfg: &Config) -> Result<()> {
-    if daemon::is_running().await {
+    if daemon::is_running_for(cfg).await {
         return Ok(());
     }
-    if let Some(pw) = secrets::load(secrets::MASTER_PASSWORD)? {
+    if let Some(pw) = secrets::load(&secrets::master_password(cfg))? {
         spawn_daemon(cfg, &pw, Duration::from_secs(cfg.unlock_ttl_secs))?;
         return Ok(());
     }
-    Err(anyhow!(daemon::LOCKED_MSG))
+    Err(anyhow!(daemon::locked_msg(cfg)))
 }
 
 pub fn parse_duration(s: &str) -> Result<Duration> {

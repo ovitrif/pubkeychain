@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Generator } from '@/components/Generator'
 import { StrengthBar } from '@/components/Brand'
+import { OtpField } from '@/components/OtpField'
 import { syncToast } from '@/components/EntryView'
 import { api, type EntryDetail, type EntryInput, type Field } from '@/lib/api'
 
@@ -32,12 +33,14 @@ export function EntryEditor({
   open,
   initial,
   groups,
+  canScanScreen,
   onClose,
   onSaved,
 }: {
   open: boolean
   initial: EntryDetail | EntryInput
   groups: string[]
+  canScanScreen: boolean
   onClose: () => void
   onSaved: (uuid: string) => void
 }) {
@@ -107,10 +110,14 @@ export function EntryEditor({
               </div>
             )}
           </div>
-          <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="otp">One-time code (TOTP)</Label>
-            <Input id="otp" className="font-mono" value={e.otp} onChange={(x) => set('otp', x.target.value)} placeholder="otpauth://totp/… or a base32 secret" />
-          </div>
+          <OtpField
+            value={e.otp}
+            canScanScreen={canScanScreen}
+            onChange={(otp) => set('otp', otp)}
+            onAccount={({ issuer, account }) =>
+              setE((x) => ({ ...x, title: x.title || issuer || '', username: x.username || account || '' }))
+            }
+          />
           <div className="space-y-2 sm:col-span-2">
             <div className="flex items-center justify-between">
               <Label>Custom fields</Label>
@@ -152,13 +159,6 @@ export function EntryEditor({
                 <Input id="hosts" value={hosts} onChange={(x) => setHosts(x.target.value)} placeholder="api.github.com, *.github.com" />
               </div>
             </div>
-            <Label className="flex items-center justify-between gap-4 font-normal">
-              <span>
-                Let agents read the value
-                <span className="text-muted-foreground block text-xs">Off keeps it injection-only: agents can use it but never see it.</span>
-              </span>
-              <Switch checked={e.policy.reveal} onCheckedChange={(v) => set('policy', { ...e.policy, reveal: v })} />
-            </Label>
           </div>
         </div>
         {error && <p className="text-destructive text-sm" role="alert">{error}</p>}

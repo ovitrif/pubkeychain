@@ -91,6 +91,59 @@ pub struct Config {
     pub testnet: bool,
     #[serde(default)]
     pub agent: AgentPolicy,
+    /// Vaults besides the main one (whose paths are the fields above), under the same identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vaults: Vec<VaultSpec>,
+    /// The vault commands and unprefixed references use; the main vault when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_vault: Option<String>,
+    /// The vault this config is resolved for: `vault_path`, `remote_path` and `keyfile` are its own.
+    #[serde(skip, default = "main_vault")]
+    pub vault: String,
+    /// The main vault's paths while resolved for another vault, so `save` writes them back.
+    #[serde(skip)]
+    main: Option<VaultSpec>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultSpec {
+    pub name: String,
+    pub vault_path: PathBuf,
+    pub remote_path: String,
+    #[serde(default)]
+    pub keyfile: Option<PathBuf>,
+}
+
+pub const MAIN_VAULT: &str = "main";
+
+fn main_vault() -> String {
+    MAIN_VAULT.to_string()
+}
+
+static SELECTED_VAULT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Choose the vault for this process (`--vault`); `PKC_VAULT` does the same from the environment.
+pub fn select_vault(name: &str) {
+    let _ = SELECTED_VAULT.set(name.to_string());
+}
+
+fn selected_vault() -> Option<String> {
+    SELECTED_VAULT
+        .get()
+        .cloned()
+        .or_else(|| std::env::var("PKC_VAULT").ok().filter(|s| !s.is_empty()))
+}
+
+pub fn validate_vault_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        bail!("vault names use 1-32 letters, digits, `-` or `_`");
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -135,6 +188,10 @@ impl Config {
             unlock_ttl_secs: default_ttl(),
             testnet: false,
             agent: AgentPolicy::default(),
+            vaults: Vec::new(),
+            default_vault: None,
+            vault: main_vault(),
+            main: None,
         }
     }
 
@@ -146,7 +203,19 @@ impl Config {
         Ok(home()?.join("vault.kdbx"))
     }
 
+    /// Load the config resolved for the selected vault (`--vault`, `PKC_VAULT`, then the default).
     pub fn load() -> Result<Self> {
+        let cfg = Self::load_raw()?;
+        let name = cfg.selected_name();
+        cfg.for_vault(&name)
+    }
+
+    /// Load the config resolved for one vault.
+    pub fn load_vault(name: &str) -> Result<Self> {
+        Self::load_raw()?.for_vault(name)
+    }
+
+    fn load_raw() -> Result<Self> {
         let path = Self::path()?;
         let raw = std::fs::read_to_string(&path).with_context(|| {
             format!(
@@ -162,8 +231,106 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<()> {
-        let raw = toml::to_string_pretty(self)?;
+        let mut out = self.clone();
+        if let Some(main) = &self.main {
+            if let Some(v) = out.vaults.iter_mut().find(|v| v.name == self.vault) {
+                v.vault_path = self.vault_path.clone();
+                v.remote_path = self.remote_path.clone();
+                v.keyfile = self.keyfile.clone();
+            }
+            out.vault_path = main.vault_path.clone();
+            out.remote_path = main.remote_path.clone();
+            out.keyfile = main.keyfile.clone();
+        }
+        let raw = toml::to_string_pretty(&out)?;
         write_private(&Self::path()?, raw.as_bytes())
+    }
+
+    /// The vault this process works on: `--vault`, `PKC_VAULT`, then `default_vault`.
+    pub fn selected_name(&self) -> String {
+        selected_vault()
+            .or_else(|| self.default_vault.clone())
+            .unwrap_or_else(main_vault)
+    }
+
+    pub fn default_name(&self) -> String {
+        self.default_vault.clone().unwrap_or_else(main_vault)
+    }
+
+    /// Every vault name, main first.
+    pub fn vault_names(&self) -> Vec<String> {
+        std::iter::once(main_vault())
+            .chain(self.vaults.iter().map(|v| v.name.clone()))
+            .collect()
+    }
+
+    pub fn has_vault(&self, name: &str) -> bool {
+        name == MAIN_VAULT || self.vaults.iter().any(|v| v.name == name)
+    }
+
+    /// This config with the vault fields of `name`.
+    pub fn for_vault(&self, name: &str) -> Result<Self> {
+        let mut base = self.clone();
+        if let Some(main) = base.main.take() {
+            base.vault_path = main.vault_path;
+            base.remote_path = main.remote_path;
+            base.keyfile = main.keyfile;
+        }
+        base.vault = main_vault();
+        if name == MAIN_VAULT {
+            return Ok(base);
+        }
+        let spec = base
+            .vaults
+            .iter()
+            .find(|v| v.name == name)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("no vault named `{name}` (see `pkc vault list`)"))?;
+        base.main = Some(VaultSpec {
+            name: main_vault(),
+            vault_path: std::mem::replace(&mut base.vault_path, spec.vault_path),
+            remote_path: std::mem::replace(&mut base.remote_path, spec.remote_path),
+            keyfile: std::mem::replace(&mut base.keyfile, spec.keyfile),
+        });
+        base.vault = spec.name;
+        Ok(base)
+    }
+
+    /// Where a new vault lives, locally and on the homeserver.
+    pub fn new_vault_spec(name: &str) -> Result<VaultSpec> {
+        validate_vault_name(name)?;
+        if name == MAIN_VAULT {
+            bail!("`{MAIN_VAULT}` is the first vault's name");
+        }
+        Ok(VaultSpec {
+            name: name.to_string(),
+            vault_path: home()?.join("vaults").join(format!("{name}.kdbx")),
+            remote_path: format!("/priv/pubkeychain/vaults/{name}.kdbx"),
+            keyfile: None,
+        })
+    }
+
+    /// A file name next to the config that belongs to this vault (`sync.json` → `sync-Work.json`).
+    pub fn vault_file(&self, base: &str) -> Result<PathBuf> {
+        let name = if self.vault == MAIN_VAULT {
+            base.to_string()
+        } else {
+            match base.rsplit_once('.') {
+                Some((stem, ext)) => format!("{stem}-{}.{ext}", self.vault),
+                None => format!("{base}-{}", self.vault),
+            }
+        };
+        Ok(home()?.join(name))
+    }
+
+    /// Split `Work:Dev/GitHub` into the vault and the reference, when `Work` is a vault here.
+    pub fn split_ref<'a>(&self, raw: &'a str) -> (Option<String>, &'a str) {
+        if let Some((prefix, rest)) = raw.split_once(':')
+            && self.has_vault(prefix)
+        {
+            return (Some(prefix.to_string()), rest);
+        }
+        (None, raw)
     }
 
     /// Resolve the homeserver preset to a public key string.

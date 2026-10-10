@@ -8,30 +8,89 @@ use base64::Engine as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroizing;
 
-use crate::daemon;
+use crate::config::Config;
 use crate::proto::{Purpose, Request, Response};
+use crate::{daemon, unlock};
 use crate::redact::Redactor;
 
+/// Resolve references through each vault's agent; `Work:Dev/GitHub` goes to the `Work` vault.
 pub async fn resolve(refs: &[String], purpose: Purpose) -> Result<Vec<Zeroizing<Vec<u8>>>> {
     if refs.is_empty() {
         return Ok(Vec::new());
     }
-    match daemon::request(&Request::Resolve {
-        refs: refs.to_vec(),
-        purpose,
-    })
-    .await?
-    {
-        Response::Secrets { values } => values
-            .into_iter()
-            .map(|v| {
-                Ok(Zeroizing::new(
-                    base64::engine::general_purpose::STANDARD.decode(v)?,
-                ))
-            })
-            .collect(),
-        Response::Error { message } => bail!(message),
-        other => bail!("unexpected agent response: {other:?}"),
+    let cfg = Config::load()?;
+    let mut groups: BTreeMap<String, (Config, Vec<(usize, String)>)> = BTreeMap::new();
+    for (i, raw) in refs.iter().enumerate() {
+        let (vault, rest) = cfg.split_ref(raw);
+        let vc = match vault {
+            Some(v) => cfg.for_vault(&v)?,
+            None => cfg.clone(),
+        };
+        groups
+            .entry(vc.vault.clone())
+            .or_insert_with(|| (vc, Vec::new()))
+            .1
+            .push((i, rest.to_string()));
+    }
+    let mut out: Vec<Option<Zeroizing<Vec<u8>>>> = (0..refs.len()).map(|_| None).collect();
+    for (vc, items) in groups.into_values() {
+        unlock::ensure_unlocked(&vc).await?;
+        let req = Request::Resolve {
+            refs: items.iter().map(|(_, r)| r.clone()).collect(),
+            purpose: purpose.clone(),
+        };
+        match daemon::request_to(&vc, &req).await? {
+            Response::Secrets { values } => {
+                for ((i, _), v) in items.iter().zip(values) {
+                    out[*i] = Some(Zeroizing::new(
+                        base64::engine::general_purpose::STANDARD.decode(v)?,
+                    ));
+                }
+            }
+            Response::Error { message } => bail!(message),
+            other => bail!("unexpected agent response: {other:?}"),
+        }
+    }
+    out.into_iter()
+        .map(|v| v.ok_or_else(|| anyhow!("the agent returned too few secrets")))
+        .collect()
+}
+
+/// Entries of every unlocked vault. Paths outside the selected vault carry their vault (`Work:Dev/GitHub`),
+/// so they work as references as listed. Also returns the names of locked vaults.
+pub async fn list_all(filter: Option<String>) -> Result<(Vec<crate::vault::EntryInfo>, Vec<String>)> {
+    let cfg = Config::load()?;
+    let mut entries = Vec::new();
+    let mut locked = Vec::new();
+    for name in cfg.vault_names() {
+        let vc = cfg.for_vault(&name)?;
+        if !daemon::is_running_for(&vc).await && unlock::ensure_unlocked(&vc).await.is_err() {
+            locked.push(name);
+            continue;
+        }
+        match daemon::request_to(&vc, &Request::List { filter: filter.clone() }).await? {
+            Response::Entries { entries: list } => {
+                for mut e in list {
+                    if vc.vault != cfg.vault {
+                        e.path = format!("{}:{}", vc.vault, e.path);
+                    }
+                    entries.push(e);
+                }
+            }
+            Response::Error { message } if message.contains("locked") => locked.push(name),
+            Response::Error { message } => bail!(message),
+            other => bail!("unexpected agent response: {other:?}"),
+        }
+    }
+    Ok((entries, locked))
+}
+
+/// The vault config and bare path for `Work:Dev/GitHub` (or the selected vault for an unprefixed path).
+pub fn route(path: &str) -> Result<(Config, String)> {
+    let cfg = Config::load()?;
+    match cfg.split_ref(path) {
+        (Some(v), rest) => Ok((cfg.for_vault(&v)?, rest.to_string())),
+        (None, _) => Ok((cfg, path.to_string())),
     }
 }
 

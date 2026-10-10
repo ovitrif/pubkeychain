@@ -18,8 +18,17 @@ use crate::proto::{NewEntry, Purpose, Request, Response, Status};
 use crate::vault::{self, Credentials, EntryUpdate, SecretRef};
 use crate::{identity, sync};
 
+/// The agent socket of the selected vault.
 pub fn socket_path() -> Result<PathBuf> {
-    Ok(config::home()?.join("agent.sock"))
+    match Config::load() {
+        Ok(cfg) => socket_for(&cfg),
+        Err(_) => Ok(config::home()?.join("agent.sock")),
+    }
+}
+
+/// Each vault has its own agent socket (`agent.sock` for the main vault, `agent-<name>.sock`).
+pub fn socket_for(cfg: &Config) -> Result<PathBuf> {
+    cfg.vault_file("agent.sock")
 }
 
 /// An unlocked vault in memory, shared by the agent socket and the desktop/web UI.
@@ -33,6 +42,8 @@ pub struct State {
     pub(crate) last_sync: Option<String>,
     /// Hash of the vault file as this daemon last read or wrote it.
     disk_hash: String,
+    /// When the config file was last read; a newer one is picked up live (`pkc config set`, the app).
+    cfg_mtime: Option<std::time::SystemTime>,
     /// Set once the vault is locked; holders must drop their handle.
     pub(crate) closed: bool,
     pub(crate) stop: Arc<tokio::sync::Notify>,
@@ -44,6 +55,7 @@ pub type Shared = Arc<Mutex<State>>;
 pub fn open(cfg: Config, creds: Credentials, ttl: Duration) -> Result<Shared> {
     let disk_hash = file_hash(&cfg.vault_path);
     let db = vault::open_file(&cfg.vault_path, &creds)?;
+    let cfg_mtime = config_mtime();
     Ok(Arc::new(Mutex::new(State {
         cfg,
         db,
@@ -53,9 +65,14 @@ pub fn open(cfg: Config, creds: Credentials, ttl: Duration) -> Result<Shared> {
         session: None,
         last_sync: None,
         disk_hash,
+        cfg_mtime,
         closed: false,
         stop: Arc::new(tokio::sync::Notify::new()),
     })))
+}
+
+fn config_mtime() -> Option<std::time::SystemTime> {
+    std::fs::metadata(Config::path().ok()?).and_then(|m| m.modified()).ok()
 }
 
 fn file_hash(path: &std::path::Path) -> String {
@@ -67,6 +84,17 @@ fn file_hash(path: &std::path::Path) -> String {
 impl State {
     /// Pick up edits made to the vault file by another program (KeePassXC, a sync from another pkc).
     pub(crate) fn refresh_from_disk(&mut self) -> Result<()> {
+        let mtime = config_mtime();
+        if mtime != self.cfg_mtime {
+            self.cfg_mtime = mtime;
+            if let Ok(cfg) = Config::load_vault(&self.cfg.vault) {
+                self.ttl = Duration::from_secs(cfg.unlock_ttl_secs.max(60));
+                if cfg.identity != self.cfg.identity || cfg.homeserver != self.cfg.homeserver {
+                    self.session = None;
+                }
+                self.cfg = cfg;
+            }
+        }
         let now = file_hash(&self.cfg.vault_path);
         if now != self.disk_hash && !now.is_empty() {
             self.db = vault::open_file(&self.cfg.vault_path, &self.creds).context(
@@ -140,6 +168,15 @@ pub(crate) fn audit(line: &str) {
     }
     if let Ok(mut f) = opts.open(path) {
         let _ = writeln!(f, "{} {line}", unix_now());
+    }
+}
+
+/// A reference as agents write it: `Work:Dev/GitHub` outside the main vault.
+pub(crate) fn vault_ref(cfg: &Config, r: &str) -> String {
+    if cfg.vault == config::MAIN_VAULT {
+        r.to_string()
+    } else {
+        format!("{}:{r}", cfg.vault)
     }
 }
 
@@ -272,7 +309,7 @@ async fn handle(state: &Arc<Mutex<State>>, req: Request) -> (Response, bool) {
     st.last_used = Instant::now();
     let result: Result<Response> = async {
         if st.closed {
-            bail!(LOCKED_MSG);
+            bail!(locked_msg(&st.cfg));
         }
         st.refresh_from_disk()?;
         Ok(match req {
@@ -311,20 +348,23 @@ async fn handle(state: &Arc<Mutex<State>>, req: Request) -> (Response, bool) {
                 for raw in &refs {
                     let r = SecretRef::parse(raw)?;
                     if let Err(e) = check_policy(&st, &r, &purpose) {
-                        audit(&format!("DENY {label} {r}: {e}"));
+                        audit(&format!("DENY {label} {}: {e}", vault_ref(&st.cfg, &r.to_string())));
                         return Err(e);
                     }
                     let v = vault::resolve(&st.db, &r)?;
                     values.push(base64::engine::general_purpose::STANDARD.encode(v.as_slice()));
                 }
-                audit(&format!("ALLOW {label} {}", refs.join(" ")));
+                audit(&format!(
+                    "ALLOW {label} {}",
+                    refs.iter().map(|r| vault_ref(&st.cfg, r)).collect::<Vec<_>>().join(" ")
+                ));
                 Response::Secrets { values }
             }
             Request::Upsert { entry } => {
                 let update = to_update(&entry);
                 vault::upsert(&mut st.db, &entry.path, update)?;
                 st.persist()?;
-                audit(&format!("WRITE {}", entry.path));
+                audit(&format!("WRITE {}", vault_ref(&st.cfg, &entry.path)));
                 let mut message = format!("saved `{}`", entry.path);
                 if st.cfg.auto_sync {
                     match st.sync_now().await {
@@ -337,7 +377,7 @@ async fn handle(state: &Arc<Mutex<State>>, req: Request) -> (Response, bool) {
             Request::Remove { entry } => {
                 vault::remove(&mut st.db, &entry)?;
                 st.persist()?;
-                audit(&format!("REMOVE {entry}"));
+                audit(&format!("REMOVE {}", vault_ref(&st.cfg, &entry)));
                 let mut message = format!("removed `{entry}`");
                 if st.cfg.auto_sync {
                     match st.sync_now().await {
@@ -355,7 +395,7 @@ async fn handle(state: &Arc<Mutex<State>>, req: Request) -> (Response, bool) {
                 let data = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
                 vault::add_attachment(&mut st.db, &entry, &name, data)?;
                 st.persist()?;
-                audit(&format!("ATTACH {entry} {name}"));
+                audit(&format!("ATTACH {} {name}", vault_ref(&st.cfg, &entry)));
                 Response::Ok {
                     message: format!("attached `{name}` to `{entry}`"),
                 }
@@ -437,7 +477,7 @@ pub async fn serve(
 
 /// Serve an already unlocked state on the agent socket until it is locked or idles past its TTL.
 pub async fn serve_shared(state: Shared, ready: impl FnOnce(Result<()>)) -> Result<()> {
-    let sock = socket_path()?;
+    let sock = socket_for(&state.lock().await.cfg)?;
     config::ensure_private_dir(sock.parent().context("socket dir")?)?;
     if sock.exists() {
         if UnixStream::connect(&sock).await.is_ok() {
@@ -458,11 +498,12 @@ pub async fn serve_shared(state: Shared, ready: impl FnOnce(Result<()>)) -> Resu
             return Err(e);
         }
     };
-    let (ttl, stop) = {
+    let (ttl, stop, tag) = {
         let st = state.lock().await;
-        (st.ttl, st.stop.clone())
+        let tag = if st.cfg.vault == config::MAIN_VAULT { String::new() } else { format!(" vault={}", st.cfg.vault) };
+        (st.ttl, st.stop.clone(), tag)
     };
-    audit(&format!("UNLOCK ttl={}s", ttl.as_secs()));
+    audit(&format!("UNLOCK ttl={}s{tag}", ttl.as_secs()));
     ready(Ok(()));
 
     let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
@@ -480,19 +521,19 @@ pub async fn serve_shared(state: Shared, ready: impl FnOnce(Result<()>)) -> Resu
                     });
                 }
             }
-            _ = rx.recv() => { audit("LOCK by request"); break; }
-            _ = stop.notified() => { audit("LOCK from the app"); break; }
+            _ = rx.recv() => { audit(&format!("LOCK by request{tag}")); break; }
+            _ = stop.notified() => { audit(&format!("LOCK from the app{tag}")); break; }
             _ = tick.tick() => {
                 let st = state.lock().await;
                 if st.closed {
                     break;
                 }
                 if st.last_used.elapsed() > st.ttl {
-                    audit("LOCK idle timeout");
+                    audit(&format!("LOCK idle timeout{tag}"));
                     break;
                 }
             }
-            _ = tokio::signal::ctrl_c() => { audit("LOCK signal"); break; }
+            _ = tokio::signal::ctrl_c() => { audit(&format!("LOCK signal{tag}")); break; }
         }
     }
     let _ = std::fs::remove_file(&sock);
@@ -513,12 +554,20 @@ impl State {
     }
 }
 
-/// Client side: send one request to the running daemon.
+/// Client side: send one request to the selected vault's agent.
 pub async fn request(req: &Request) -> Result<Response> {
-    let sock = socket_path()?;
+    match Config::load() {
+        Ok(cfg) => request_to(&cfg, req).await,
+        Err(_) => bail!(LOCKED_MSG),
+    }
+}
+
+/// Client side: send one request to a vault's agent.
+pub async fn request_to(cfg: &Config, req: &Request) -> Result<Response> {
+    let sock = socket_for(cfg)?;
     let stream = UnixStream::connect(&sock)
         .await
-        .map_err(|_| anyhow!(LOCKED_MSG))?;
+        .map_err(|_| anyhow!(locked_msg(cfg)))?;
     let (r, mut w) = stream.into_split();
     w.write_all(format!("{}\n", serde_json::to_string(req)?).as_bytes())
         .await?;
@@ -532,8 +581,27 @@ pub async fn request(req: &Request) -> Result<Response> {
 
 pub const LOCKED_MSG: &str = "the vault is locked: a human must run `pkc unlock` (or enable headless unlock with `pkc unlock --remember`)";
 
+/// The message for a locked vault, naming it when it is not the main one.
+pub fn locked_msg(cfg: &Config) -> String {
+    if cfg.vault == config::MAIN_VAULT {
+        LOCKED_MSG.to_string()
+    } else {
+        format!(
+            "the vault `{0}` is locked: a human must run `pkc unlock --vault {0}` (or enable headless unlock with `--remember`)",
+            cfg.vault
+        )
+    }
+}
+
 pub async fn is_running() -> bool {
     match socket_path() {
+        Ok(p) => UnixStream::connect(p).await.is_ok(),
+        Err(_) => false,
+    }
+}
+
+pub async fn is_running_for(cfg: &Config) -> bool {
+    match socket_for(cfg) {
         Ok(p) => UnixStream::connect(p).await.is_ok(),
         Err(_) => false,
     }

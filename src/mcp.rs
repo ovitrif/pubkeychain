@@ -15,7 +15,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "pkc_list",
-            "description": "List keychain entries (paths, usernames, URLs, field names). Never returns secret values. Use the `path` as a secret reference: `Path/To/Entry` for the password, or `Path/To/Entry#field` (username, url, totp, any custom field, attachment:<name>).",
+            "description": "List keychain entries (paths, usernames, URLs, field names). Never returns secret values. Use the `path` as a secret reference: `Path/To/Entry` for the password, or `Path/To/Entry#field` (username, url, totp, any custom field, attachment:<name>). Entries of other vaults are listed as `Vault:Path/To/Entry`; keep that prefix in references.",
             "inputSchema": {"type": "object", "properties": {"filter": {"type": "string", "description": "Case-insensitive substring of path, URL, username or tag"}}}
         },
         {
@@ -57,7 +57,7 @@ fn tools() -> Value {
                 "type": "object",
                 "required": ["path"],
                 "properties": {
-                    "path": {"type": "string", "description": "Group/Title"},
+                    "path": {"type": "string", "description": "Group/Title, or Vault:Group/Title for another vault"},
                     "username": {"type": "string"},
                     "url": {"type": "string"},
                     "notes": {"type": "string"},
@@ -67,7 +67,7 @@ fn tools() -> Value {
         },
         {
             "name": "pkc_status",
-            "description": "Show whether the keychain is unlocked, its pubky identity, homeserver and last sync.",
+            "description": "Show the pubky identity, homeserver and each vault: whether it is unlocked, its entry count and last sync.",
             "inputSchema": {"type": "object", "properties": {}}
         }
     ])
@@ -101,26 +101,43 @@ fn str_arg(args: &Value, key: &str) -> Option<String> {
 
 async fn call(name: &str, args: &Value) -> (String, bool) {
     match name {
-        "pkc_list" => match daemon::request(&Request::List {
-            filter: str_arg(args, "filter"),
-        })
-        .await
-        {
-            Ok(Response::Entries { entries }) => (
-                serde_json::to_string_pretty(&entries).unwrap_or_default(),
-                false,
+        "pkc_list" => match crate::ops::list_all(str_arg(args, "filter")).await {
+            Ok((entries, locked)) if entries.is_empty() && !locked.is_empty() => (
+                format!("locked vaults: {}. {}", locked.join(", "), daemon::LOCKED_MSG),
+                true,
             ),
-            Ok(Response::Error { message }) => (message, true),
-            Ok(other) => (format!("{other:?}"), true),
-            Err(e) => (e.to_string(), true),
-        },
-        "pkc_status" => match daemon::request(&Request::Status).await {
-            Ok(Response::Status(s)) => {
-                (serde_json::to_string_pretty(&s).unwrap_or_default(), false)
+            Ok((entries, locked)) => {
+                let mut text = serde_json::to_string_pretty(&entries).unwrap_or_default();
+                if !locked.is_empty() {
+                    text.push_str(&format!("\n(locked vaults, not listed: {})", locked.join(", ")));
+                }
+                (text, false)
             }
-            Ok(other) => (format!("{other:?}"), true),
             Err(e) => (e.to_string(), true),
         },
+        "pkc_status" => {
+            let Ok(cfg) = crate::config::Config::load() else {
+                return ("pkc is not set up".into(), true);
+            };
+            let mut vaults = Vec::new();
+            for name in cfg.vault_names() {
+                let Ok(vc) = cfg.for_vault(&name) else { continue };
+                let status = match daemon::request_to(&vc, &Request::Status).await {
+                    Ok(Response::Status(s)) => json!({ "unlocked": true, "entries": s.entries, "last_sync": s.last_sync }),
+                    _ => json!({ "unlocked": false }),
+                };
+                vaults.push(json!({ "vault": name, "default": name == cfg.vault, "status": status }));
+            }
+            (
+                serde_json::to_string_pretty(&json!({
+                    "pubky": cfg.pubky,
+                    "homeserver": cfg.homeserver_key().ok(),
+                    "vaults": vaults,
+                }))
+                .unwrap_or_default(),
+                false,
+            )
+        }
         "pkc_run" => {
             let mut a = vec!["run".to_string()];
             if let Some(env) = args.get("env").and_then(Value::as_object) {
@@ -181,6 +198,13 @@ async fn call(name: &str, args: &Value) -> (String, bool) {
             let Some(path) = str_arg(args, "path") else {
                 return ("`path` is required".into(), true);
             };
+            let (vc, path) = match crate::ops::route(&path) {
+                Ok(r) => r,
+                Err(e) => return (e.to_string(), true),
+            };
+            if let Err(e) = crate::unlock::ensure_unlocked(&vc).await {
+                return (e.to_string(), true);
+            }
             let entry = NewEntry {
                 path,
                 username: str_arg(args, "username"),
@@ -192,7 +216,7 @@ async fn call(name: &str, args: &Value) -> (String, bool) {
                 fields: vec![],
                 tags: vec!["agent-created".into()],
             };
-            match daemon::request(&Request::Upsert { entry }).await {
+            match daemon::request_to(&vc, &Request::Upsert { entry }).await {
                 Ok(Response::Ok { message }) => (message, false),
                 Ok(Response::Error { message }) => (message, true),
                 Ok(other) => (format!("{other:?}"), true),
