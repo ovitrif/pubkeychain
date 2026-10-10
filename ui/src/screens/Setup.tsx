@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Brand, StrengthBar } from '@/components/Brand'
-import { api, fileToBase64 } from '@/lib/api'
+import { api, external, fileToBase64 } from '@/lib/api'
 
 type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working' | 'done'
 const STEPS: Step[] = ['welcome', 'server', 'identity', 'vault', 'password']
@@ -238,7 +238,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                       ) : (
                         <p className="text-muted-foreground flex items-center gap-2 text-sm"><Loader2Icon className="size-4 animate-spin" />Scan with Pubky Ring and approve</p>
                       )}
-                      <a href={ring.url} className="text-muted-foreground text-xs underline">Open the link on this device</a>
+                      <a href={ring.url} onClick={external} className="text-muted-foreground text-xs underline">Open the link on this device</a>
                     </>
                   )}
                 </div>

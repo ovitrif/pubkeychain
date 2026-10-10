@@ -10,8 +10,10 @@ A KeePass keychain for humans and agents, synced over [Pubky](https://pubky.org)
 ## Install
 
 ```sh
-cargo install --git https://github.com/ovitrif/pubkeychain --locked   # or: cargo install --path .
-pkc setup                                                               # interactive tutorial
+git clone https://github.com/ovitrif/pubkeychain && cd pubkeychain
+pnpm -C ui install && pnpm -C ui build    # the web UI that pkc web embeds
+cargo install --path . --locked
+pkc setup                                 # interactive tutorial, or use the app below
 ```
 
 `pkc setup` walks through the homeserver, identity (new, recovery phrase, recovery file or Pubky Ring QR), an optional invite code, an import of an existing vault, the master password and the agent settings.
@@ -26,6 +28,31 @@ pkc init --offline                                                # local only, 
 ```
 
 Homeservers: `--homeserver staging` (default), `production`, `testnet` or a raw homeserver public key. You can change it later with `pkc config set homeserver …`.
+
+## Web and desktop app
+
+The same app runs in a browser tab and as a desktop app. It covers setup (new identity, recovery phrase, Pubky Ring QR, KeePass import), browsing and search, entries with copy, reveal, live TOTP, custom fields and attachments, agent policies, the password generator, sync, settings, and the agent audit log with MCP snippets.
+
+```sh
+pkc web                 # opens http://127.0.0.1:<port>/#token=… in your browser
+pkc web --port 8787 --no-open
+```
+
+`pkc web` only listens on 127.0.0.1. Each launch makes a new token that the URL carries, so other local pages and users can't call it, and the vault still needs the master password. Unlocking in the tab also serves agents (`pkc run`, `pkc http`, `pkc mcp`) until you lock it or stop `pkc web`; pass `--no-agent` to keep agents out.
+
+The desktop app (Tauri) is the same UI with no server. Build and install it:
+
+```sh
+pnpm -C ui install
+pnpm -C ui exec tauri build --bundles app              # macOS: target/release/bundle/macos/Pubkeychain.app
+packaging/macos/dmg.sh                                 # optional .dmg in target/release/bundle/dmg/
+cp -R target/release/bundle/macos/Pubkeychain.app /Applications/
+docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb and .AppImage
+```
+
+Builds are unsigned. On macOS, the first launch needs right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Pubkeychain.app` for a copied build.
+
+Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. The menu bar icon has Open, Lock vault and Quit; quitting locks the vault. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
 
 ## Everyday use
 
@@ -153,4 +180,10 @@ TEST_PUBKY_CONNECTION_STRING=postgres://postgres:postgres@localhost:55432/postgr
   cargo test --test e2e_testnet               # full flow on a local Pubky testnet
 PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" \
   cargo test --test e2e_staging               # live staging, with a signed-up disposable identity
+
+pkc web --port 8787 --no-open                # then: pnpm -C ui dev, and open
+                                             # http://localhost:5173/#token=<token pkc web printed>
+pnpm -C ui exec tauri dev                    # desktop app with hot reload
+cargo build && pnpm -C ui e2e                # Playwright against pkc web (PKC_SHOTS=1 saves screenshots)
+PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" pnpm -C ui e2e e2e/staging.spec.ts
 ```

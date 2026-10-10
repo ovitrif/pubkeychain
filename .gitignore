@@ -13,3 +13,5 @@
 /ui/test-results
 /ui/playwright-report
 /ui/e2e/screenshots
+/ui/src-tauri/gen
+/ui/src-tauri/target

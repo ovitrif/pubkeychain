@@ -27,8 +27,10 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { TotpRing, useTotp } from '@/components/Totp'
-import { api, copySecret, downloadBase64, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
+import { api, copySecret, downloadBase64, external, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
 
+
+const shq = (s: string) => (/^[\w@%+=:,./#-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`)
 export function syncToast(prefix: string, sync: SyncResult) {
   if (!sync) toast.success(prefix)
   else if (sync.ok) toast.success(`${prefix} · ${sync.message}`)
@@ -57,7 +59,7 @@ function Row({
       <div className="text-muted-foreground truncate text-sm">{label}</div>
       <div className={`min-w-0 truncate text-sm ${mono || secret ? 'font-mono' : ''}`} data-testid={testid}>
         {secret && !shown ? '••••••••••••' : href ? (
-          <a href={href} target="_blank" rel="noreferrer" className="hover:underline">{value}</a>
+          <a href={href} onClick={external} className="hover:underline">{value}</a>
         ) : value}
       </div>
       <div className="flex opacity-60 group-hover:opacity-100">
@@ -68,7 +70,7 @@ function Row({
         )}
         {href && (
           <Button variant="ghost" size="icon-sm" asChild aria-label="Open">
-            <a href={href} target="_blank" rel="noreferrer"><ExternalLinkIcon /></a>
+            <a href={href} onClick={external}><ExternalLinkIcon /></a>
           </Button>
         )}
         <Button
@@ -204,9 +206,9 @@ export function EntryView({
             const ref = refFor(entry.path, field)
             const host = entry.policy.hosts?.find((h) => !h.includes('*')) ?? (href ? new URL(href).host : undefined)
             const lines = [
-              `pkc run -e SECRET=${ref} -- ${entry.policy.cmds?.[0] ?? 'your-command'}`,
+              `pkc run -e ${shq(`SECRET=${ref}`)} -- ${entry.policy.cmds?.[0] ?? 'your-command'}`,
               ...(host ? [`pkc http https://${host}/… -H "Authorization: Bearer {{${ref}}}"`] : []),
-              ...(entry.otp ? [`pkc totp ${entry.path}`] : []),
+              ...(entry.otp ? [`pkc totp ${shq(entry.path)}`] : []),
             ]
             return (
               <div className="space-y-1">

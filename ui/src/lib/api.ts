@@ -144,7 +144,12 @@ export function fileToBase64(file: File): Promise<string> {
   })
 }
 
-export function downloadBase64(name: string, b64: string) {
+export async function downloadBase64(name: string, b64: string) {
+  if (isTauri) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('save_file', { name, b64 })
+    return
+  }
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
   const url = URL.createObjectURL(new Blob([bytes]))
   const a = document.createElement('a')
@@ -152,6 +157,22 @@ export function downloadBase64(name: string, b64: string) {
   a.download = name
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** Open a link in the system browser (the desktop webview would otherwise navigate away). */
+export async function openExternal(url: string) {
+  if (isTauri) {
+    const { openUrl } = await import('@tauri-apps/plugin-opener')
+    await openUrl(url)
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+}
+
+/** Click handler for `<a>` tags that must leave the app. */
+export function external(e: React.MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault()
+  openExternal(e.currentTarget.href)
 }
 
 let clearTimer: ReturnType<typeof setTimeout> | undefined
