@@ -634,7 +634,24 @@ async fn real_main() -> Result<i32> {
                         humanize(Duration::from_secs(s.idle_lock_in_secs))
                     );
                     if let Some(ls) = s.last_sync {
-                        println!("last sync:   {ls}");
+                        let (ts, rest) = ls.split_once(' ').unwrap_or((&ls, ""));
+                        let ago = ts.parse::<u64>().ok().and_then(|t| {
+                            let now = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .ok()?
+                                .as_secs();
+                            let s = now.saturating_sub(t);
+                            Some(match s {
+                                0..60 => format!("{s}s"),
+                                60..3600 => format!("{}m", s / 60),
+                                3600..86400 => format!("{}h", s / 3600),
+                                _ => format!("{}d", s / 86400),
+                            })
+                        });
+                        match ago {
+                            Some(ago) => println!("last sync:   {ago} ago {rest}"),
+                            None => println!("last sync:   {ls}"),
+                        }
                     }
                 }
             } else {

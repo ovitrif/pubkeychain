@@ -377,6 +377,7 @@ pub fn upsert(db: &mut Database, path: &str, update: EntryUpdate) -> Result<Entr
         .filter(|e| entry_path(e).eq_ignore_ascii_case(path))
         .map(|e| e.id());
     let group_id = ensure_group_path(db, &parts);
+    let otp = update.otp.as_deref().map(otp_uri).transpose()?;
     let apply = |e: &mut dyn FnMut(&str, Value<String>)| {
         e(fields::TITLE, Value::unprotected(title.to_string()));
         if let Some(v) = &update.username {
@@ -391,7 +392,7 @@ pub fn upsert(db: &mut Database, path: &str, update: EntryUpdate) -> Result<Entr
         if let Some(v) = &update.notes {
             e(fields::NOTES, Value::unprotected(v.clone()));
         }
-        if let Some(v) = &update.otp {
+        if let Some(v) = &otp {
             e(fields::OTP, Value::protected(v.clone()));
         }
         for (k, v, protected) in &update.fields {
@@ -462,6 +463,26 @@ pub fn add_attachment(db: &mut Database, path: &str, name: &str, data: Vec<u8>) 
 pub fn merge(db: &mut Database, other: &Database) -> Result<usize> {
     let log = db.merge(other).map_err(|e| anyhow!("merge failed: {e}"))?;
     Ok(log.events.len())
+}
+
+/// Accept an `otpauth://` URI as is, or turn a bare base32 secret into a standard SHA1/6-digit/30s URI.
+pub fn otp_uri(input: &str) -> Result<String> {
+    let input = input.trim();
+    if input.starts_with("otpauth://") {
+        return Ok(input.to_string());
+    }
+    let secret: String = input
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect::<String>()
+        .to_uppercase();
+    let secret = secret.trim_end_matches('=');
+    if secret.is_empty() || !secret.chars().all(|c| matches!(c, 'A'..='Z' | '2'..='7')) {
+        bail!("--otp needs an otpauth:// URI or a base32 secret");
+    }
+    Ok(format!(
+        "otpauth://totp/pkc?secret={secret}&algorithm=SHA1&digits=6&period=30"
+    ))
 }
 
 pub fn sha256_hex(data: &[u8]) -> String {
