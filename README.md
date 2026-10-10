@@ -52,7 +52,7 @@ docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb and
 
 Builds are unsigned. On macOS, the first launch needs right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Pubkeychain.app` for a copied build.
 
-Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. The menu bar icon has Open, Lock vault and Quit; quitting locks the vault. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
+Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. The menu bar icon shows whether the vault is unlocked and serving agents, and has Open, Lock vault and Quit; quitting locks the vault. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
 
 ## Everyday use
 
