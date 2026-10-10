@@ -69,11 +69,37 @@ fn main() {
         .manage(core.clone())
         .invoke_handler(tauri::generate_handler![api, save_file])
         .setup(move |app| {
+            let status = MenuItem::with_id(app, "status", "Locked", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open Pubkeychain", true, None::<&str>)?;
-            let lock = MenuItem::with_id(app, "lock", "Lock vault", true, None::<&str>)?;
+            let lock = MenuItem::with_id(app, "lock", "Lock vault", false, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit (stops agent access)", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&open, &lock, &sep, &quit])?;
+            let menu = Menu::with_items(
+                app,
+                &[&status, &PredefinedMenuItem::separator(app)?, &open, &lock, &PredefinedMenuItem::separator(app)?, &quit],
+            )?;
+            let core_status = core.clone();
+            let handle_status = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let state = core_status.call("state", Value::Null).await.unwrap_or_default();
+                    let unlocked = state["unlocked"].as_bool().unwrap_or(false);
+                    let n = state["entries"].as_u64().unwrap_or(0);
+                    let entries = if n == 1 { "1 entry".to_string() } else { format!("{n} entries") };
+                    let text = if !unlocked {
+                        "Locked".to_string()
+                    } else if state["agent"]["hosted"].as_bool().unwrap_or(false) {
+                        format!("Unlocked · {entries} · agents served")
+                    } else {
+                        format!("Unlocked · {entries}")
+                    };
+                    let _ = status.set_text(&text);
+                    let _ = lock.set_enabled(unlocked);
+                    if let Some(tray) = handle_status.tray_by_id("pkc") {
+                        let _ = tray.set_tooltip(Some(format!("Pubkeychain: {text}")));
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+            });
             let core_menu = core.clone();
             let mut tray = TrayIconBuilder::with_id("pkc")
                 .tooltip("Pubkeychain")
