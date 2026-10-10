@@ -151,4 +151,6 @@ tests/interop.sh                             # KeePassXC round-trips in Docker
 docker run -d --name pkc-postgres -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:17
 TEST_PUBKY_CONNECTION_STRING=postgres://postgres:postgres@localhost:55432/postgres \
   cargo test --test e2e_testnet               # full flow on a local Pubky testnet
+PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" \
+  cargo test --test e2e_staging               # live staging, with a signed-up disposable identity
 ```
