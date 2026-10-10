@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 
 use crate::config;
 
+#[cfg(target_os = "macos")]
 const SERVICE: &str = "pubkeychain";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

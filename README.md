@@ -1,0 +1,154 @@
+# pubkeychain (`pkc`)
+
+A KeePass keychain for humans and agents, synced over [Pubky](https://pubky.org).
+
+- **KeePass native.** The vault is a plain KDBX 4 file (Argon2id). Open it in KeePassXC, KeeWeb or Strongbox, or import an existing `.kdbx` (KDBX 3.1 and 4, password and/or keyfile).
+- **Synced over Pubky.** The encrypted vault lives under your identity's private `/priv` space on a homeserver (staging by default). Devices merge edits with KeePass's own merge, so concurrent changes are kept.
+- **Agents use secrets without seeing them.** An agent asks `pkc` to run a command, make an HTTP call or produce a TOTP code. `pkc` injects the secret and redacts it from everything the agent sees.
+- **Your key, or your Ring.** `pkc` can create an identity and give you a 12-word recovery phrase that restores in Pubky Ring. Or it can sign in with Pubky Ring by QR code, so the machine gets a scoped session and never holds your secret key.
+
+## Install
+
+```sh
+cargo install --git https://github.com/ovitrif/pubkeychain --locked   # or: cargo install --path .
+pkc setup                                                               # interactive tutorial
+```
+
+`pkc setup` walks through the homeserver, identity (new, recovery phrase, recovery file or Pubky Ring QR), an optional invite code, an import of an existing vault, the master password and the agent settings.
+
+For scripts and headless machines, use `pkc init`:
+
+```sh
+pkc init --invite <code> --password-file ~/.pkc-pass            # new identity on staging
+pkc init --phrase-stdin --password-stdin < answers               # restore an existing identity
+pkc init --import ~/old.kdbx --keyfile ~/old.keyx                 # bring a KeePass vault
+pkc init --offline                                                # local only, no Pubky
+```
+
+Homeservers: `--homeserver staging` (default), `production`, `testnet` or a raw homeserver public key. You can change it later with `pkc config set homeserver …`.
+
+## Everyday use
+
+```sh
+pkc unlock --ttl 8h                       # start the agent; it locks after 8h idle
+pkc add Dev/GitHub -u ovi --url https://github.com --generate 32
+pkc add Dev/OpenAI --secret-field api_key=sk-... --hosts api.openai.com
+pkc add Dev/AWS --otp otpauth://totp/...  # TOTP
+pkc attach Dev/Deploy ~/.ssh/deploy_key   # files
+pkc ls; pkc show Dev/GitHub               # metadata only
+pkc get Dev/GitHub --reveal               # prints the secret after asking for the master password
+pkc sync                                  # automatic after each change; this forces it
+pkc passwd                                # change the master password
+pkc lock
+```
+
+References look like `Group/Title` (the password), `Group/Title#username`, `Group/Title#api_key` (a custom field), `Group/Title#totp` or `Group/Title#attachment:deploy_key`.
+
+## Agents
+
+Agents never call `pkc get`. They use the four brokered operations below. Each one needs the agent unlocked (`pkc unlock`), checks the entry's policy, writes the request to `~/.config/pkc/audit.log` and redacts the secret from the output. Redaction covers the raw value and its base64, URL-safe base64, URL-encoded, hex and JSON-escaped forms, including values split across output chunks.
+
+```sh
+# Environment variable
+pkc run -e GITHUB_TOKEN=Dev/GitHub#token -- gh api user
+
+# Argument placeholder
+pkc run -- psql "postgres://app:{{Db/Prod}}@db.internal/app"
+
+# Standard input
+pkc run --stdin Dev/Docker -- docker login -u ovi --password-stdin
+
+# HTTPS with a header; the response is redacted
+pkc http https://api.openai.com/v1/models -H "Authorization: Bearer {{Dev/OpenAI#api_key}}"
+
+# A one-time code for a login form
+pkc totp Dev/AWS
+```
+
+### MCP (Cursor, Claude Code, Codex)
+
+`pkc mcp` is a stdio MCP server with the tools `pkc_list`, `pkc_run`, `pkc_http`, `pkc_totp`, `pkc_create` and `pkc_status`.
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "pkc": { "command": "pkc", "args": ["mcp"] } } }
+```
+
+Claude Code:
+
+```sh
+claude mcp add pkc -- pkc mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.pkc]
+command = "pkc"
+args = ["mcp"]
+```
+
+Then ask the agent, for example: *"use pkc to call the GitHub API as me and list my open PRs"*. The agent calls `pkc_list` to find `Dev/GitHub`, then `pkc_http` with `{{Dev/GitHub#token}}`. It gets the JSON back but never sees the token. `pkc_create` lets an agent store a secret it generated, such as a fresh database password, without echoing it.
+
+### Browser logins (Playwright and similar)
+
+Hand the secret to the automation process, not to the agent:
+
+```sh
+pkc run -e USER=Sites/Shop#username -e PASS=Sites/Shop -- node login.mjs
+```
+
+```js
+// login.mjs
+await page.fill('#email', process.env.USER);
+await page.fill('#password', process.env.PASS);
+```
+
+### Headless bots (Linux server, Grok bot, CI)
+
+```sh
+pkc init --phrase-stdin --password-file /etc/pkc/pass < /etc/pkc/phrase   # once
+pkc unlock --remember --password-file /etc/pkc/pass                         # agent unlocks itself later
+```
+
+As a systemd unit:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/pkc unlock --foreground --password-file /etc/pkc/pass
+User=bot
+Restart=on-failure
+```
+
+On Linux, machine secrets (identity key, session, a remembered master password) are owner-only files in `~/.config/pkc/secrets/`. On macOS they go to the Keychain. Switch with `pkc secret-backend file|keychain`.
+
+## Policies
+
+Set per entry with `pkc add` flags (stored as KeePass custom fields, so they sync and survive KeePassXC):
+
+| Flag | Field | Effect |
+| --- | --- | --- |
+| `--cmds gh,git` | `pkc.cmds` | Only these programs can receive the secret via `pkc run` |
+| `--hosts api.github.com,*.github.com` | `pkc.hosts` | Only these hosts can receive it via `pkc http` |
+| `--revealable` | `pkc.reveal` | `pkc get` prints it without the master password |
+
+An entry with a URL and no `pkc.hosts` only goes to its URL's host via `pkc http`. To allow any host, run `pkc config set bind_to_entry_host false`. An entry with neither a URL nor `pkc.hosts` can go to any host, so set `--hosts` on API tokens. Plain HTTP is refused except to localhost.
+
+## Security model
+
+- The vault is encrypted at rest (KDBX 4, AES-256 or ChaCha20, Argon2id at 64 MiB). The homeserver stores only ciphertext, in `/priv`, which needs your session to read.
+- The agent daemon listens on a Unix socket in `~/.config/pkc` (mode 0600) and rejects connections from other users. It holds the decrypted vault in memory until it is locked or the TTL expires.
+- **Redaction is a guardrail, not a sandbox.** An agent that can run arbitrary programs as your user can transform a secret before printing it (for example, `pkc run -e X=… -- sh -c 'echo $X | rev'`). Bind valuable secrets to specific programs (`--cmds`) or hosts (`--hosts`). Don't add `sh`, `bash`, `python` or `node` to `pkc.cmds` for secrets an agent shouldn't be able to exfiltrate.
+- `pkc get` asks for the master password, which agents don't have. The same applies to `--remember`: it lets a machine unlock itself, so use it only on machines you trust.
+- A Pubky Ring login gives the machine a session scoped to `/priv/pubkeychain/`, not your identity key.
+
+## Development
+
+```sh
+cargo test                                   # unit + KDBX fixture tests
+tests/interop.sh                             # KeePassXC round-trips in Docker
+docker run -d --name pkc-postgres -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:17
+TEST_PUBKY_CONNECTION_STRING=postgres://postgres:postgres@localhost:55432/postgres \
+  cargo test --test e2e_testnet               # full flow on a local Pubky testnet
+```
