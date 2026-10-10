@@ -15,15 +15,68 @@ pub enum Backend {
     File,
 }
 
+fn marker() -> Result<std::path::PathBuf> {
+    Ok(config::home()?.join("secret-backend"))
+}
+
+/// Backend selection: `PKC_SECRET_BACKEND`, then the profile's `secret-backend` file, then the platform default.
 pub fn backend() -> Backend {
-    if std::env::var("PKC_SECRET_BACKEND").as_deref() == Ok("file") {
-        return Backend::File;
+    let chosen = std::env::var("PKC_SECRET_BACKEND")
+        .ok()
+        .or_else(|| marker().ok().and_then(|p| std::fs::read_to_string(p).ok()))
+        .map(|s| s.trim().to_lowercase());
+    match chosen.as_deref() {
+        Some("file") => Backend::File,
+        _ if cfg!(target_os = "macos") => Backend::Keychain,
+        _ => Backend::File,
     }
-    if cfg!(target_os = "macos") {
-        Backend::Keychain
+}
+
+const ALL: [&str; 4] = [
+    IDENTITY_SECRET,
+    GRANT_SECRET,
+    MASTER_PASSWORD,
+    RECOVERY_PHRASE,
+];
+
+/// Move every stored secret to `target` and record the choice for this profile.
+pub fn migrate(target: Backend) -> Result<usize> {
+    let current = backend();
+    let mut moved = 0;
+    if current != target {
+        for name in ALL {
+            if let Some(v) = load(name)? {
+                with_backend(target, || store(name, &v))?;
+                delete(name)?;
+                moved += 1;
+            }
+        }
+    }
+    let label = match target {
+        Backend::File => "file",
+        Backend::Keychain => "keychain",
+    };
+    config::write_private(&marker()?, label.as_bytes())?;
+    Ok(moved)
+}
+
+fn with_backend<T>(b: Backend, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let prev = std::env::var("PKC_SECRET_BACKEND").ok();
+    let label = if b == Backend::File {
+        "file"
     } else {
-        Backend::File
+        "keychain"
+    };
+    // SAFETY: migrations run from a single-threaded CLI command before any other thread reads the environment.
+    unsafe { std::env::set_var("PKC_SECRET_BACKEND", label) };
+    let r = f();
+    unsafe {
+        match prev {
+            Some(v) => std::env::set_var("PKC_SECRET_BACKEND", v),
+            None => std::env::remove_var("PKC_SECRET_BACKEND"),
+        }
     }
+    r
 }
 
 fn account(name: &str) -> Result<String> {

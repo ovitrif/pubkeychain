@@ -134,6 +134,8 @@ pub fn start_ring_flow(
             .client(pubky.client().clone());
     if let Ok(relay) = std::env::var("PKC_AUTH_RELAY") {
         builder = builder.relay(relay.parse()?);
+    } else if cfg.testnet {
+        builder = builder.relay("http://localhost:15412/inbox".parse()?);
     }
     Ok(builder.start()?)
 }

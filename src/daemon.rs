@@ -30,9 +30,30 @@ struct State {
     ttl: Duration,
     session: Option<pubky::PubkySession>,
     last_sync: Option<String>,
+    /// Hash of the vault file as this daemon last read or wrote it.
+    disk_hash: String,
+}
+
+fn file_hash(path: &std::path::Path) -> String {
+    std::fs::read(path)
+        .map(|b| vault::sha256_hex(&b))
+        .unwrap_or_default()
 }
 
 impl State {
+    /// Pick up edits made to the vault file by another program (KeePassXC, a sync from another pkc).
+    fn refresh_from_disk(&mut self) -> Result<()> {
+        let now = file_hash(&self.cfg.vault_path);
+        if now != self.disk_hash && !now.is_empty() {
+            self.db = vault::open_file(&self.cfg.vault_path, &self.creds).context(
+                "the vault file changed on disk and no longer opens with the unlocked credentials",
+            )?;
+            self.disk_hash = now;
+            audit("RELOAD vault changed on disk");
+        }
+        Ok(())
+    }
+
     async fn session(&mut self) -> Result<pubky::PubkySession> {
         if let Some(s) = &self.session {
             return Ok(s.clone());
@@ -62,6 +83,7 @@ impl State {
                 r.map_err(|e2| anyhow!("{e2} (first attempt: {e})"))?
             }
         };
+        self.disk_hash = file_hash(&self.cfg.vault_path);
         let msg = outcome.to_string();
         self.last_sync = Some(format!("{} ({msg})", unix_now()));
         Ok(msg)
@@ -69,7 +91,9 @@ impl State {
 
     fn persist(&mut self) -> Result<()> {
         let bytes = vault::save_bytes(&mut self.db, &self.creds)?;
-        config::write_private(&self.cfg.vault_path, &bytes)
+        config::write_private(&self.cfg.vault_path, &bytes)?;
+        self.disk_hash = vault::sha256_hex(&bytes);
+        Ok(())
     }
 }
 
@@ -223,6 +247,7 @@ async fn handle(state: &Arc<Mutex<State>>, req: Request) -> (Response, bool) {
     let mut st = state.lock().await;
     st.last_used = Instant::now();
     let result: Result<Response> = async {
+        st.refresh_from_disk()?;
         Ok(match req {
             Request::Status => Response::Status(Status {
                 vault: st.cfg.vault_path.display().to_string(),
@@ -372,6 +397,7 @@ pub async fn serve(
     ttl: Duration,
     ready: impl FnOnce(Result<()>),
 ) -> Result<()> {
+    let disk_hash = file_hash(&cfg.vault_path);
     let db = match vault::open_file(&cfg.vault_path, &creds) {
         Ok(db) => db,
         Err(e) => {
@@ -404,6 +430,7 @@ pub async fn serve(
         ttl,
         session: None,
         last_sync: None,
+        disk_hash,
     }));
     ready(Ok(()));
 

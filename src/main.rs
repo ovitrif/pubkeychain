@@ -85,6 +85,9 @@ enum Cmd {
         /// Print the new identity's recovery phrase (otherwise view it later with `pkc identity phrase`)
         #[arg(long)]
         show_phrase: bool,
+        /// Where machine secrets (identity key, sessions) live: keychain (macOS default) or file
+        #[arg(long, value_parser = ["keychain", "file"])]
+        secret_backend: Option<String>,
         #[command(flatten)]
         pw: PasswordArgs,
     },
@@ -236,6 +239,16 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ConfigCmd,
     },
+    /// Change the vault's master password
+    Passwd {
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
+    /// Move machine secrets between the macOS Keychain and owner-only files
+    SecretBackend {
+        #[arg(value_parser = ["keychain", "file"])]
+        backend: String,
+    },
     /// Generate a random password (printed; not stored)
     Generate {
         #[arg(default_value_t = 24)]
@@ -347,6 +360,7 @@ async fn real_main() -> Result<i32> {
             testnet,
             offline,
             show_phrase,
+            secret_backend,
             pw,
         } => {
             if Config::exists() {
@@ -354,6 +368,15 @@ async fn real_main() -> Result<i32> {
                     "already set up ({}); remove it to start over",
                     Config::path()?.display()
                 );
+            }
+            if let Some(b) = secret_backend {
+                config::ensure_private_dir(&config::home()?)?;
+                let target = if b == "file" {
+                    secrets::Backend::File
+                } else {
+                    secrets::Backend::Keychain
+                };
+                secrets::migrate(target)?;
             }
             let password = unlock::read_password(&pw.source(), "New master password: ")?;
             if matches!(pw.source(), PasswordSource::Prompt) && import.is_none() {
@@ -879,6 +902,53 @@ async fn real_main() -> Result<i32> {
                 }
             }
         }
+        Cmd::Passwd { pw } => {
+            let cfg = Config::load()?;
+            let current = unlock::read_password(&pw.source(), "Current master password: ")?;
+            let creds = unlock::credentials(&cfg, current)?;
+            let mut db = vault::open_file(&cfg.vault_path, &creds)?;
+            let new = unlock::read_password(&pw.source(), "New master password: ")?;
+            if matches!(pw.source(), PasswordSource::Prompt) {
+                let again =
+                    unlock::read_password(&PasswordSource::Prompt, "Repeat new master password: ")?;
+                if *again != *new {
+                    bail!("passwords do not match");
+                }
+            }
+            if new.len() < 8 && cfg.keyfile.is_none() {
+                bail!("choose a master password of at least 8 characters");
+            }
+            if daemon::is_running().await {
+                ok_message(daemon::request(&Request::Lock).await?)?;
+            }
+            let new_creds = unlock::credentials(&cfg, new.clone())?;
+            let bytes = vault::save_bytes(&mut db, &new_creds)?;
+            config::write_private(&cfg.vault_path, &bytes)?;
+            if secrets::load(secrets::MASTER_PASSWORD)?.is_some() {
+                secrets::store(secrets::MASTER_PASSWORD, &new)?;
+            }
+            println!("master password changed");
+            if cfg.auto_sync && cfg.identity.is_some() {
+                let session = identity::session(&cfg).await?;
+                sync::push_bytes(&session, cfg.remote_path()?, bytes.clone()).await?;
+                let mut state = sync::SyncState::load()?;
+                state.base_hash = Some(vault::sha256_hex(&bytes));
+                state.save()?;
+                println!(
+                    "homeserver copy updated; other devices need the new password on their next sync"
+                );
+            }
+            println!("the agent was locked; run `pkc unlock`");
+        }
+        Cmd::SecretBackend { backend } => {
+            let target = if backend == "file" {
+                secrets::Backend::File
+            } else {
+                secrets::Backend::Keychain
+            };
+            let moved = secrets::migrate(target)?;
+            println!("secret backend: {backend} ({moved} items moved)");
+        }
         Cmd::Generate { length } => {
             use rand::Rng;
             const CHARS: &[u8] =
@@ -895,11 +965,11 @@ async fn real_main() -> Result<i32> {
 
 fn humanize(d: Duration) -> String {
     let s = d.as_secs();
-    if s % 86400 == 0 && s >= 86400 {
+    if s.is_multiple_of(86400) && s >= 86400 {
         format!("{}d", s / 86400)
-    } else if s % 3600 == 0 && s >= 3600 {
+    } else if s.is_multiple_of(3600) && s >= 3600 {
         format!("{}h", s / 3600)
-    } else if s % 60 == 0 && s >= 60 {
+    } else if s.is_multiple_of(60) && s >= 60 {
         format!("{}m", s / 60)
     } else {
         format!("{s}s")

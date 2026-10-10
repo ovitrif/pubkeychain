@@ -1088,10 +1088,10 @@ fn draw_body(f: &mut Frame, app: &mut App, area: Rect) {
 async fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
     while !app.quit {
         terminal.draw(|f| draw(f, app))?;
-        if event::poll(Duration::from_millis(100))? {
-            if let Event::Key(k) = event::read()? {
-                app.on_key(k);
-            }
+        if event::poll(Duration::from_millis(100))?
+            && let Event::Key(k) = event::read()?
+        {
+            app.on_key(k);
         }
         app.tick = app.tick.wrapping_add(1);
         app.poll_tasks().await;
