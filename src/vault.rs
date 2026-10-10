@@ -43,7 +43,10 @@ impl Credentials {
     pub fn key(&self) -> Result<DatabaseKey> {
         let mut key = DatabaseKey::new();
         if let Some(pw) = &self.password {
-            key = key.with_password(pw);
+            // An empty password next to a key file means "key file only", as in KeePassXC.
+            if !(pw.is_empty() && self.keyfile.is_some()) {
+                key = key.with_password(pw);
+            }
         }
         if let Some(kf) = &self.keyfile {
             key = key.with_keyfile(&mut kf.as_slice())?;
@@ -64,12 +67,22 @@ pub fn open_file(path: &Path, creds: &Credentials) -> Result<Database> {
     open_bytes(&data, creds)
 }
 
+/// Key derivation for vaults pkc creates or upgrades: Argon2id, 64 MiB, like KeePassXC's defaults.
+pub fn strong_kdf() -> KdfConfig {
+    KdfConfig::Argon2id {
+        iterations: 10,
+        memory: 64 * 1024 * 1024,
+        parallelism: 2,
+        version: argon2::Version::Version13,
+    }
+}
+
 /// Serialize to KDBX 4. Databases opened from KDBX 3.1 are upgraded on save.
 pub fn save_bytes(db: &mut Database, creds: &Credentials) -> Result<Vec<u8>> {
     if !matches!(db.config.version, DatabaseVersion::KDB4(_)) {
         db.config.version = keepass::config::DatabaseConfig::default().version;
         if matches!(db.config.kdf_config, KdfConfig::Aes { .. }) {
-            db.config.kdf_config = keepass::config::DatabaseConfig::default().kdf_config;
+            db.config.kdf_config = strong_kdf();
         }
     }
     let mut out = Vec::new();
@@ -80,6 +93,7 @@ pub fn save_bytes(db: &mut Database, creds: &Credentials) -> Result<Vec<u8>> {
 
 pub fn new_database(name: &str) -> Database {
     let mut db = Database::new();
+    db.config.kdf_config = strong_kdf();
     db.meta.database_name = Some(name.to_string());
     db.root_mut().name = "Root".into();
     db
