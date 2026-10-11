@@ -299,9 +299,9 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     <div className="flex h-screen flex-col">
       <header
         data-tauri-drag-region={overlayTitleBar || undefined}
-        className={cn('hairline-b flex items-center border-b py-2.5', mini ? 'gap-2 px-3' : 'gap-4 px-4', overlayTitleBar && 'pl-25', overlayTitleBar && 'select-none')}
+        className={cn('hairline-b flex items-center border-b', overlayTitleBar ? 'py-[5px]' : 'py-2.5', mini ? 'gap-2 px-3' : 'gap-4 px-4', overlayTitleBar && 'pl-25', overlayTitleBar && 'select-none')}
       >
-        {mini ? <Logo className="size-6 shrink-0" /> : <Brand />}
+        {mini ? <Logo className="size-6 shrink-0" plate={false} /> : <Brand plate={false} />}
         <div className="relative mx-auto w-full max-w-md">
           <SearchIcon className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
           <Input

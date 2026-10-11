@@ -10,6 +10,31 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+mod touch_id;
+
+/// Touch ID and Keychain calls block, so they run off the async runtime.
+async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))
+}
+
+/// Touch ID unlock: `status`, `unlock`, `enable` (with the master password) and `disable`.
+#[tauri::command]
+async fn touch_id(app: State<'_, Arc<App>>, action: String, password: Option<String>) -> Result<Value, String> {
+    match action.as_str() {
+        "status" => Ok(serde_json::json!({ "available": touch_id::available(), "enabled": touch_id::enabled() })),
+        "unlock" => {
+            let pw = off_thread(touch_id::password).await?;
+            app.call("unlock", serde_json::json!({ "password": pw.as_str() })).await.map_err(|e| format!("{e:#}"))
+        }
+        "enable" => {
+            let pw = password.ok_or("missing password")?;
+            off_thread(move || touch_id::enable(&pw)).await.map(|()| Value::Null)
+        }
+        "disable" => off_thread(touch_id::disable).await.map(|()| Value::Null),
+        _ => Err(format!("unknown Touch ID action {action}")),
+    }
+}
+
 #[tauri::command]
 async fn api(app: State<'_, Arc<App>>, method: String, params: Value) -> Result<Value, String> {
     app.call(&method, params).await.map_err(|e| format!("{e:#}"))
@@ -80,7 +105,7 @@ fn show_generator(handle: &AppHandle) {
     let built = built
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(20.0, 27.25));
+        .traffic_light_position(tauri::LogicalPosition::new(20.0, 23.25));
     #[cfg(not(target_os = "macos"))]
     let built = built.decorations(false);
     let built = built.build();
@@ -111,17 +136,16 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![api, save_file])
+        .invoke_handler(tauri::generate_handler![api, save_file, touch_id])
         .setup(move |app| {
-            let status = MenuItem::with_id(app, "status", "Locked", false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open Pubkeychain", true, None::<&str>)?;
             let generator =
                 MenuItem::with_id(app, "generator", "Generate password…", true, None::<&str>)?;
-            let lock = MenuItem::with_id(app, "lock", "Lock vault", false, None::<&str>)?;
+            let lock = MenuItem::with_id(app, "lock", "Unlock…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&status, &PredefinedMenuItem::separator(app)?, &open, &generator, &lock, &PredefinedMenuItem::separator(app)?, &quit],
+                &[&open, &generator, &lock, &PredefinedMenuItem::separator(app)?, &quit],
             )?;
             let core_status = core.clone();
             let handle_status = app.handle().clone();
@@ -134,14 +158,13 @@ fn main() {
                     let text = if !unlocked {
                         "Locked".to_string()
                     } else if state["agent"]["hosted"].as_bool().unwrap_or(false) {
-                        format!("Unlocked · {entries} · agents served")
+                        format!("Unlocked · {entries} · serving agents")
                     } else {
                         format!("Unlocked · {entries}")
                     };
-                    let _ = status.set_text(&text);
                     let hosted = state["agent"]["hosted"].as_bool().unwrap_or(false);
                     let _ = quit.set_text(if hosted { "Quit (stops agent access)" } else { "Quit" });
-                    let _ = lock.set_enabled(unlocked);
+                    let _ = lock.set_text(if unlocked { "Lock vault" } else { "Unlock…" });
                     if let Some(tray) = handle_status.tray_by_id("pkc") {
                         let _ = tray.set_tooltip(Some(format!("Pubkeychain: {text}")));
                     }
@@ -158,8 +181,14 @@ fn main() {
                     "generator" => show_generator(handle),
                     "lock" => {
                         let core = core_menu.clone();
+                        let handle = handle.clone();
                         tauri::async_runtime::spawn(async move {
-                            let _ = core.call("lock", Value::Null).await;
+                            let state = core.call("state", Value::Null).await.unwrap_or_default();
+                            if state["unlocked"].as_bool().unwrap_or(false) {
+                                let _ = core.call("lock", Value::Null).await;
+                            } else {
+                                show(&handle);
+                            }
                         });
                     }
                     "quit" => {

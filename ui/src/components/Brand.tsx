@@ -1,17 +1,18 @@
-export function Logo({ className = 'size-7' }: { className?: string }) {
+/** The key mark; `plate` adds its dark tile, which top bars leave out. */
+export function Logo({ className = 'size-7', plate = true }: { className?: string; plate?: boolean }) {
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden>
-      <rect width="64" height="64" rx="14" fill="#141a0c" />
+      {plate && <rect width="64" height="64" rx="14" fill="#141a0c" />}
       <circle cx="24" cy="32" r="11" fill="none" stroke="#C8FF00" strokeWidth="6" />
       <path d="M35 32h20M47 32v9M53 32v6" stroke="#C8FF00" strokeWidth="6" strokeLinecap="round" />
     </svg>
   )
 }
 
-export function Brand() {
+export function Brand({ plate = true }: { plate?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <Logo />
+      <Logo plate={plate} />
       <span className="text-gradient font-semibold tracking-tight">Pubkeychain</span>
     </div>
   )

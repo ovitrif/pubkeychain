@@ -157,6 +157,25 @@ export function fileToBase64(file: File): Promise<string> {
   })
 }
 
+export type TouchIdStatus = { available: boolean; enabled: boolean }
+
+async function touchIdCall<T>(action: string, password?: string): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  try {
+    return await invoke<T>('touch_id', { action, password })
+  } catch (e) {
+    throw new ApiError(String(e))
+  }
+}
+
+/** Touch ID unlock in the macOS app; the web UI never has it. */
+export const touchId = {
+  status: (): Promise<TouchIdStatus> => (isTauri ? touchIdCall('status') : Promise.resolve({ available: false, enabled: false })),
+  unlock: () => touchIdCall<void>('unlock'),
+  enable: (password: string) => touchIdCall<void>('enable', password),
+  disable: () => touchIdCall<void>('disable'),
+}
+
 export async function downloadBase64(name: string, b64: string) {
   if (isTauri) {
     const { invoke } = await import('@tauri-apps/api/core')

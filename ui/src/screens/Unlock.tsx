@@ -1,16 +1,56 @@
-import { useState } from 'react'
-import { LockOpenIcon, Loader2Icon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { FingerprintIcon, LockOpenIcon, Loader2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Brand, shortPubky } from '@/components/Brand'
-import { api, desktopLayout, type AppState } from '@/lib/api'
+import { api, desktopLayout, touchId, type AppState, type TouchIdStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [bio, setBio] = useState<TouchIdStatus>()
+  const [rememberBio, setRememberBio] = useState(true)
+  const input = useRef<HTMLInputElement>(null)
+  const prompted = useRef(false)
+
+  async function withTouchId() {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await touchId.unlock()
+      onUnlocked()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg !== 'cancelled') setError(msg)
+      input.current?.focus()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const prompt = useRef(withTouchId)
+  prompt.current = withTouchId
+
+  useEffect(() => {
+    touchId.status().then(setBio, () => {})
+  }, [])
+
+  // Ask for a fingerprint once, as soon as the window is in front.
+  useEffect(() => {
+    if (!bio?.enabled || prompted.current) return
+    const go = () => {
+      if (prompted.current || !document.hasFocus()) return
+      prompted.current = true
+      prompt.current()
+    }
+    go()
+    window.addEventListener('focus', go)
+    return () => window.removeEventListener('focus', go)
+  }, [bio])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -18,6 +58,8 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
     setError(undefined)
     try {
       await api.unlock(password)
+      // Also refreshes a saved copy after the master password changed.
+      if (bio?.available && (bio.enabled || rememberBio)) touchId.enable(password).catch(() => {})
       setPassword('')
       onUnlocked()
     } catch (err) {
@@ -45,6 +87,7 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
           <Label htmlFor="master">Master password</Label>
           <Input
             id="master"
+            ref={input}
             type="password"
             autoFocus
             autoComplete="current-password"
@@ -56,11 +99,25 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
               {error.includes('Incorrect key') ? 'Wrong master password' : error}
             </p>
           )}
+          {bio?.available && !bio.enabled && (
+            <label className="text-muted-foreground flex items-center gap-2 pt-1 text-sm">
+              <Checkbox checked={rememberBio} onCheckedChange={(v) => setRememberBio(v === true)} />
+              Unlock with Touch ID next time
+            </label>
+          )}
         </div>
-        <Button type="submit" className="w-full" disabled={busy || !password}>
-          {busy ? <Loader2Icon className="animate-spin" /> : <LockOpenIcon />}
-          Unlock
-        </Button>
+        <div className="flex gap-2">
+          <Button type="submit" className="flex-1" disabled={busy || !password}>
+            {busy ? <Loader2Icon className="animate-spin" /> : <LockOpenIcon />}
+            Unlock
+          </Button>
+          {bio?.enabled && (
+            <Button type="button" variant="outline" onClick={withTouchId} disabled={busy} aria-label="Unlock with Touch ID">
+              <FingerprintIcon />
+              Touch ID
+            </Button>
+          )}
+        </div>
         <p className="text-muted-foreground text-xs leading-relaxed">
           Unlocking also lets your agents use secrets through <code>pkc run</code>, <code>pkc http</code> and{' '}
           <code>pkc totp</code> until the vault locks.

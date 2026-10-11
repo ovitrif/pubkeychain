@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ImagesIcon, KeyRoundIcon, Loader2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { setThemePref, useThemePref, type ThemePref } from '@/lib/theme'
-import { api, type AppState } from '@/lib/api'
+import { api, touchId, type AppState, type TouchIdStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fillMissingIcons } from '@/lib/icons'
 
@@ -42,6 +42,77 @@ function Item({ title, hint, children }: { title: string; hint?: string; childre
       </div>
       <div className="shrink-0">{children}</div>
     </div>
+  )
+}
+
+/** Shown only where Touch ID works; turning it on asks for the master password once. */
+function TouchIdItem() {
+  const [bio, setBio] = useState<TouchIdStatus>()
+  const [asking, setAsking] = useState(false)
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const reload = () => touchId.status().then(setBio, () => {})
+  useEffect(() => {
+    reload()
+  }, [])
+  if (!bio?.available) return null
+
+  async function toggle(on: boolean) {
+    if (on) return setAsking(true)
+    try {
+      await touchId.disable()
+      toast.success('Touch ID unlock is off')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    }
+    reload()
+  }
+
+  async function enable(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setErr(undefined)
+    try {
+      await touchId.enable(pw)
+      toast.success('Touch ID unlock is on')
+      close()
+      reload()
+    } catch (x) {
+      const msg = x instanceof Error ? x.message : String(x)
+      setErr(msg.includes('Incorrect key') || msg.includes('wrong master password') ? 'Wrong master password' : msg)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function close() {
+    setAsking(false)
+    setPw('')
+    setErr(undefined)
+  }
+
+  return (
+    <>
+      <Item title="Unlock with Touch ID" hint="Your master password still works">
+        <Switch checked={bio.enabled} onCheckedChange={toggle} aria-label="Unlock with Touch ID" />
+      </Item>
+      <Dialog open={asking} onOpenChange={(o) => !o && close()}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Unlock with Touch ID</DialogTitle></DialogHeader>
+          <form id="touch-id-form" className="space-y-2" onSubmit={enable}>
+            <Label htmlFor="tid">Confirm with your master password</Label>
+            <Input id="tid" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
+            {err && <p className="text-destructive text-sm">{err}</p>}
+          </form>
+          <DialogFooter>
+            <Button type="submit" form="touch-id-form" disabled={!pw || busy}>
+              {busy && <Loader2Icon className="animate-spin" />}Turn on
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
@@ -120,6 +191,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               ))}
             </div>
           </Item>
+          <TouchIdItem />
           <Item title="Lock after inactivity" hint="Applies to this app and to agents">
             <Select value={String(state.unlock_ttl_secs ?? 28800)} onValueChange={(v) => set('unlock_ttl', v === '0' ? 'never' : `${v}s`)}>
               <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
