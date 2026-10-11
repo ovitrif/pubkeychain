@@ -15,3 +15,6 @@
 /ui/e2e/screenshots
 /ui/src-tauri/gen
 /ui/src-tauri/target
+/media/node_modules
+/media/.frames
+/media/out

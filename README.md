@@ -1,5 +1,7 @@
 # pubkeychain (`pkc`)
 
+<p align="center"><img src="assets/hero.webp" alt="Pubkeychain in mini mode: the entry list, an entry with its live one-time code, and the Agents page" width="412"></p>
+
 A KeePass keychain for humans and agents, synced over [Pubky](https://pubky.org).
 
 - **KeePass native.** The vault is a plain KDBX 4 file (Argon2id). Open it in KeePassXC, KeeWeb or Strongbox, or import an existing `.kdbx` (KDBX 3.1 and 4, password and/or keyfile).
@@ -186,4 +188,14 @@ pkc web --port 8787 --no-open                # then: pnpm -C ui dev, and open
 pnpm -C ui exec tauri dev                    # desktop app with hot reload
 cargo build && pnpm -C ui e2e                # Playwright against pkc web (PKC_SHOTS=1 saves screenshots)
 PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" pnpm -C ui e2e e2e/staging.spec.ts
+```
+
+The launch video, the walkthrough and the README animation are a [Remotion](https://remotion.dev) project in `media/`, cut from footage the app records of itself:
+
+```sh
+cargo build && PKC_CAPTURE=1 pnpm -C ui exec playwright test capture --workers 1   # footage into media/public/footage
+pnpm -C media install
+pnpm -C media studio                                                               # edit with live preview
+pnpm -C media launch && pnpm -C media walkthrough                                  # renders into media/out
+pnpm -C media hero                                                                 # assets/hero.webp
 ```
