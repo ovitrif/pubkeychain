@@ -88,7 +88,7 @@ export function TotpCode({ code, remaining, period }: { code: string; remaining:
         style={{ color: urgencyColor(left, 'var(--foreground)') }}
         data-testid="totp"
       >
-        {code.replace(/(\d{3})(\d{3})/, '$1 $2')}
+        {`${code.slice(0, code.length >> 1)} ${code.slice(code.length >> 1)}`}
       </span>
       <TotpRing left={left} period={period} />
     </>

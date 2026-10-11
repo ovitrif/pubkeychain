@@ -32,15 +32,43 @@ function canvas() {
 
 const toB64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1]
 
-/** Any image (PNG, ICO, SVG, JPEG…) as a square PNG, scaled to fit. */
+function draw(g: CanvasRenderingContext2D, img: HTMLImageElement, box: number) {
+  const w = img.naturalWidth || ICON_PX
+  const h = img.naturalHeight || ICON_PX
+  const scale = Math.min(box / w, box / h)
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(img, (ICON_PX - w * scale) / 2, (ICON_PX - h * scale) / 2, w * scale, h * scale)
+}
+
+/** A dark logo on a transparent background (GitHub, Apple…) would vanish on the dark theme. */
+function darkOnClear(g: CanvasRenderingContext2D) {
+  const { data } = g.getImageData(0, 0, ICON_PX, ICON_PX)
+  let clear = 0
+  let ink = 0
+  let lum = 0
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 40) clear++
+    else if (data[i + 3] > 128) {
+      ink++
+      lum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255
+    }
+  }
+  return ink > 0 && clear / (ICON_PX * ICON_PX) > 0.15 && lum / ink < 0.25
+}
+
+/** Any image (PNG, ICO, SVG, JPEG…) as a square PNG, scaled to fit; dark logos get a light plate. */
 export async function imageToIcon(src: string) {
   const img = await loadImage(src)
   const [c, g] = canvas()
-  const w = img.naturalWidth || ICON_PX
-  const h = img.naturalHeight || ICON_PX
-  const scale = Math.min(ICON_PX / w, ICON_PX / h)
-  g.imageSmoothingQuality = 'high'
-  g.drawImage(img, (ICON_PX - w * scale) / 2, (ICON_PX - h * scale) / 2, w * scale, h * scale)
+  draw(g, img, ICON_PX)
+  if (darkOnClear(g)) {
+    g.clearRect(0, 0, ICON_PX, ICON_PX)
+    g.beginPath()
+    g.roundRect(0, 0, ICON_PX, ICON_PX, 30)
+    g.fillStyle = '#f4f4f5'
+    g.fill()
+    draw(g, img, ICON_PX * 0.66)
+  }
   return toB64(c)
 }
 
