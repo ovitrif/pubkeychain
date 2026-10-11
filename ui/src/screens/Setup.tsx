@@ -15,6 +15,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/PasswordInput'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
@@ -296,13 +297,13 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               </div>
               <div className="space-y-2">
                 <Label htmlFor="pw">Master password</Label>
-                <Input id="pw" type="password" autoFocus autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <PasswordInput id="pw" autoFocus autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
                 <StrengthBar password={password} />
               </div>
               {!existing && (
                 <div className="space-y-2">
                   <Label htmlFor="pw2">Repeat it</Label>
-                  <Input id="pw2" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+                  <PasswordInput id="pw2" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
                   {confirm && confirm !== password && <p className="text-destructive text-sm">The passwords differ</p>}
                 </div>
               )}

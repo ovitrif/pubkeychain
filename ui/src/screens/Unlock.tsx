@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FingerprintIcon, LockOpenIcon, Loader2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/PasswordInput'
 import { Label } from '@/components/ui/label'
 import { Brand, shortPubky } from '@/components/Brand'
 import { api, desktopLayout, touchId, type AppState, type TouchIdStatus } from '@/lib/api'
@@ -85,10 +85,9 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
         </div>
         <div className="space-y-2">
           <Label htmlFor="master">Master password</Label>
-          <Input
+          <PasswordInput
             id="master"
             ref={input}
-            type="password"
             autoFocus
             autoComplete="current-password"
             value={password}
