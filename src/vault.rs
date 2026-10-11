@@ -111,6 +111,9 @@ pub struct EntryInfo {
     pub fields: Vec<String>,
     pub attachments: Vec<String>,
     pub has_totp: bool,
+    /// Id of the entry's custom icon (its image comes from [`icons`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// Ids from `group` up to (and including) the root.
@@ -158,7 +161,51 @@ pub fn entry_info(entry: &EntryRef<'_>) -> EntryInfo {
         has_totp: entry.get_raw_otp_value().is_some(),
         fields: field_names,
         attachments,
+        icon: entry.custom_icon().map(|i| i.id().uuid().to_string()),
     }
+}
+
+/// Custom icon images by id, for the icons that live entries use.
+pub fn icons(db: &Database) -> std::collections::BTreeMap<String, Vec<u8>> {
+    db.iter_all_entries()
+        .filter(|e| !in_recycle_bin(db, e))
+        .filter_map(|e| e.custom_icon().map(|i| (i.id().uuid().to_string(), i.data.clone())))
+        .collect()
+}
+
+/// Give an entry a custom icon (PNG bytes), or remove it with `None`. Identical images share one
+/// icon, and icons nothing uses any more are dropped from the database.
+pub fn set_icon(db: &mut Database, query: &str, image: Option<Vec<u8>>) -> Result<()> {
+    if image.as_ref().is_some_and(|d| d.len() > 256 * 1024) {
+        bail!("icons are limited to 256 KB");
+    }
+    let id = find_entry_id(db, query)?;
+    let existing = image
+        .as_ref()
+        .and_then(|d| db.iter_all_custom_icons().find(|i| &i.data == d).map(|i| i.id()));
+    let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
+    let mut err = None;
+    entry.edit_tracking(|t| match (image, existing) {
+        (None, _) => t.set_icon_none(),
+        (Some(_), Some(icon)) => err = t.set_icon_custom(icon).err(),
+        (Some(data), None) => {
+            t.set_icon_custom_new(data);
+        }
+    });
+    if let Some(e) = err {
+        bail!("{e}");
+    }
+    let unused: Vec<_> = db
+        .iter_all_custom_icons()
+        .filter(|i| i.entries(true).next().is_none() && i.groups().next().is_none())
+        .map(|i| i.id())
+        .collect();
+    for icon in unused {
+        if let Some(i) = db.custom_icon_mut(icon) {
+            i.remove();
+        }
+    }
+    Ok(())
 }
 
 fn in_recycle_bin(db: &Database, entry: &EntryRef<'_>) -> bool {
@@ -528,6 +575,7 @@ pub struct EntryDetail {
     pub fields: Vec<Field>,
     pub tags: Vec<String>,
     pub attachments: Vec<Attachment>,
+    pub icon: Option<String>,
     pub policy: Policy,
     pub created: Option<String>,
     pub modified: Option<String>,
@@ -572,6 +620,7 @@ pub fn entry_detail(entry: &EntryRef<'_>) -> EntryDetail {
         fields: custom,
         tags: entry.tags.clone(),
         attachments,
+        icon: entry.custom_icon().map(|i| i.id().uuid().to_string()),
         policy: Policy {
             cmds: policy_list(entry, POLICY_CMDS),
             hosts: policy_list(entry, POLICY_HOSTS),

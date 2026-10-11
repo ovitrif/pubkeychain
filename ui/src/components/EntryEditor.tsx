@@ -9,6 +9,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Generator } from '@/components/Generator'
 import { StrengthBar } from '@/components/Brand'
 import { OtpField } from '@/components/OtpField'
+import { EntryIcon, IconPicker } from '@/components/EntryIcon'
+import { websiteIcon } from '@/lib/icons'
 import { syncToast } from '@/components/EntryView'
 import { api, type EntryDetail, type EntryInput, type Field } from '@/lib/api'
 
@@ -34,6 +36,7 @@ export function EntryEditor({
   initial,
   groups,
   canScanScreen,
+  iconSrc,
   onClose,
   onSaved,
 }: {
@@ -41,6 +44,7 @@ export function EntryEditor({
   initial: EntryDetail | EntryInput
   groups: string[]
   canScanScreen: boolean
+  iconSrc?: string | null
   onClose: () => void
   onSaved: (uuid: string) => void
 }) {
@@ -50,6 +54,9 @@ export function EntryEditor({
   const [tags, setTags] = useState(initial.tags.join(', '))
   const [gen, setGen] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** A new icon (PNG base64), `null` to remove it, or `undefined` to keep the current one. */
+  const [icon, setIcon] = useState<string | null>()
+  const [picking, setPicking] = useState(false)
   const [error, setError] = useState<string>()
   const set = <K extends keyof EntryInput>(k: K, v: EntryInput[K]) => setE((x) => ({ ...x, [k]: v }))
   const setField = (i: number, patch: Partial<Field>) =>
@@ -65,6 +72,15 @@ export function EntryEditor({
         policy: { cmds: cmds.trim() ? list(cmds) : null, hosts: hosts.trim() ? list(hosts) : null, reveal: e.policy.reveal },
       })
       syncToast(`Saved ${e.title}`, r.sync)
+      if (icon !== undefined) {
+        await api.setIcon(r.uuid, icon)
+      } else if (!iconSrc && e.url.trim()) {
+        const url = e.url
+        websiteIcon(url)
+          .then((png) => api.setIcon(r.uuid, png))
+          .then(() => window.dispatchEvent(new Event('pkc:icons')))
+          .catch(() => {})
+      }
       onSaved(r.uuid)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -82,7 +98,19 @@ export function EntryEditor({
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="title">Title</Label>
-            <Input id="title" autoFocus value={e.title} onChange={(x) => set('title', x.target.value)} placeholder="GitHub" />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPicking(true)}
+                className="hover:ring-primary/50 shrink-0 rounded-lg ring-1 ring-transparent transition"
+                aria-label="Choose icon"
+                title="Choose icon"
+                data-testid="icon-button"
+              >
+                <EntryIcon src={icon === undefined ? iconSrc : icon} title={e.title} className="size-9" />
+              </button>
+              <Input id="title" autoFocus value={e.title} onChange={(x) => set('title', x.target.value)} placeholder="GitHub" />
+            </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="group">Group</Label>
@@ -170,6 +198,14 @@ export function EntryEditor({
           </Button>
         </DialogFooter>
       </DialogContent>
+      <IconPicker
+        open={picking}
+        url={e.url}
+        title={e.title}
+        hasIcon={icon === undefined ? !!iconSrc : !!icon}
+        onClose={() => setPicking(false)}
+        onPick={setIcon}
+      />
     </Dialog>
   )
 }

@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { TotpCode, useTotp } from '@/components/Totp'
+import { EntryIcon } from '@/components/EntryIcon'
 import { cn } from '@/lib/utils'
 import { api, copySecret, downloadBase64, external, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
 
@@ -97,6 +98,7 @@ function refFor(path: string, field?: string) {
 
 export function EntryView({
   entry,
+  iconSrc,
   inline,
   allowTotp,
   onEdit,
@@ -104,6 +106,7 @@ export function EntryView({
   onDeleted,
 }: {
   entry: EntryDetail
+  iconSrc?: string | null
   /** Rendered under its list row (mini mode): grows with its content instead of filling the pane. */
   inline?: boolean
   allowTotp: boolean
@@ -126,6 +129,8 @@ export function EntryView({
   return (
     <div className={cn('@container flex flex-col', !inline && 'h-full')} data-testid="entry-view">
       <div className={cn('hairline-b flex items-start justify-between gap-4 border-b bg-linear-to-b from-primary/[0.06] to-transparent px-4 @lg:px-6', inline ? 'py-3' : 'py-5')}>
+        <div className="flex min-w-0 items-center gap-3">
+        <EntryIcon src={iconSrc} title={entry.title} className={inline ? 'size-10' : 'size-12 rounded-xl'} />
         <div className="min-w-0">
           <p className="text-muted-foreground truncate text-xs">{entry.group || 'Root'}</p>
           <h2 className="truncate text-xl font-semibold" data-testid="entry-title">{entry.title}</h2>
@@ -134,6 +139,7 @@ export function EntryView({
               {entry.tags.map((t) => <Badge key={t} variant="secondary">{t}</Badge>)}
             </div>
           )}
+        </div>
         </div>
         <div className="flex gap-1">
           <Button variant="outline" size="sm" onClick={onEdit}><PencilIcon />Edit</Button>

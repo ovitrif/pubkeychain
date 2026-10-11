@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { KeyRoundIcon } from 'lucide-react'
+import { ImagesIcon, KeyRoundIcon, Loader2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { api, type AppState } from '@/lib/api'
+import { fillMissingIcons } from '@/lib/icons'
 
 const HOMESERVERS: Record<string, string> = {
   ufibwbmed6jeq9k4p583go95wofakh9fwpp4k734trq79pd9u1uy: 'Pubky staging',
@@ -40,6 +41,17 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
   const [pw, setPw] = useState('')
   const [phrase, setPhrase] = useState<string>()
   const [err, setErr] = useState<string>()
+  const [fetching, setFetching] = useState(false)
+
+  async function fetchIcons() {
+    setFetching(true)
+    try {
+      const n = await fillMissingIcons((await api.entries()).entries)
+      toast.success(n ? `Added ${n} website icon${n === 1 ? '' : 's'}` : 'No new icons found')
+    } finally {
+      setFetching(false)
+    }
+  }
 
   async function set(key: string, value: string) {
     try {
@@ -84,6 +96,11 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
               <SelectContent>{TTLS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
             </Select>
+          </Item>
+          <Item title="Website icons" hint="Fetch the site icon for entries that have a website and no icon">
+            <Button variant="outline" size="sm" onClick={fetchIcons} disabled={fetching} data-testid="fetch-icons">
+              {fetching ? <Loader2Icon className="animate-spin" /> : <ImagesIcon />}Fetch missing
+            </Button>
           </Item>
           <Item title="File" hint="A standard KDBX 4 file; open it in any KeePass app">
             <code className="text-xs">{state.vault_path}</code>

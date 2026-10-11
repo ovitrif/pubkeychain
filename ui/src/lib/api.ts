@@ -34,6 +34,7 @@ export type EntryInfo = {
   fields: string[]
   attachments: string[]
   has_totp: boolean
+  icon?: string
 }
 
 export type Field = { name: string; value: string; protected: boolean }
@@ -52,13 +53,14 @@ export type EntryDetail = {
   fields: Field[]
   tags: string[]
   attachments: { name: string; size: number }[]
+  icon: string | null
   policy: Policy
   created: string | null
   modified: string | null
   history: number
 }
 
-export type EntryInput = Omit<EntryDetail, 'uuid' | 'path' | 'attachments' | 'created' | 'modified' | 'history'> & {
+export type EntryInput = Omit<EntryDetail, 'uuid' | 'path' | 'attachments' | 'icon' | 'created' | 'modified' | 'history'> & {
   uuid?: string
 }
 
@@ -123,7 +125,9 @@ export const api = {
     call<{ pubky: string; recovery_phrase: string | null; vault_source: string; sync: string | null }>('setup.run', p),
   unlock: (password: string) => call<{ unlocked: boolean; hosting_agent?: boolean }>('unlock', { password }),
   lock: () => call('lock'),
-  entries: (filter?: string) => call<{ entries: EntryInfo[]; groups: string[] }>('entries', { filter }),
+  entries: (filter?: string) => call<{ entries: EntryInfo[]; groups: string[]; icons: Record<string, string> }>('entries', { filter }),
+  fetchIcon: (url: string) => call<{ b64: string; mime: string }>('icon.fetch', { url }),
+  setIcon: (id: string, png_b64: string | null) => call<{ sync: SyncResult }>('entry.set_icon', { id, png_b64 }),
   entry: (id: string) => call<EntryDetail>('entry.get', { id }),
   save: (entry: EntryInput) => call<{ uuid: string; sync: SyncResult }>('entry.save', { entry }),
   remove: (id: string) => call<{ sync: SyncResult }>('entry.delete', { id }),

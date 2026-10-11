@@ -25,6 +25,7 @@ import { AgentsPanel } from '@/components/AgentsPanel'
 import { Brand, Logo, shortPubky } from '@/components/Brand'
 import { EntryEditor, blankEntry } from '@/components/EntryEditor'
 import { EntryView } from '@/components/EntryView'
+import { EntryIcon } from '@/components/EntryIcon'
 import { Generator } from '@/components/Generator'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { api, copySecret, overlayTitleBar, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
@@ -86,6 +87,7 @@ function syncAge(last?: string | null) {
 export function Vault({ state, refresh }: { state: AppState; refresh: () => void }) {
   const [entries, setEntries] = useState<EntryInfo[]>([])
   const [groups, setGroups] = useState<string[]>([])
+  const [icons, setIcons] = useState<Record<string, string>>({})
   const [view, setView] = useState<View>({ kind: 'all' })
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string>()
@@ -103,6 +105,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
       const r = await api.entries()
       setEntries(r.entries)
       setGroups(r.groups)
+      setIcons(r.icons ?? {})
     } catch {
       refresh()
     }
@@ -117,9 +120,17 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     }
   }, [])
 
+  const selectedRef = useRef<string>(undefined)
+  selectedRef.current = selected
   useEffect(() => {
     load()
-  }, [load])
+    const on = () => {
+      load()
+      loadDetail(selectedRef.current)
+    }
+    window.addEventListener('pkc:icons', on)
+    return () => window.removeEventListener('pkc:icons', on)
+  }, [load, loadDetail])
   useEffect(() => {
     loadDetail(selected)
   }, [selected, loadDetail])
@@ -264,6 +275,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     <EntryView
       key={d.uuid}
       entry={d}
+      iconSrc={d.icon ? icons[d.icon] : null}
       inline={mini}
       allowTotp={state.allow_totp !== false}
       onEdit={() => setEditing(d)}
@@ -390,9 +402,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                     }}
                     className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${selected === e.uuid ? 'glint bg-linear-to-r from-primary/10 via-accent/60 to-accent/40' : 'hover:bg-accent/50'}`}
                   >
-                    <div className="from-primary/25 to-[oklch(0.78_0.13_175/12%)] text-primary flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-sm font-semibold uppercase">
-                      {e.title.slice(0, 1) || '?'}
-                    </div>
+                    <EntryIcon src={e.icon && icons[e.icon]} title={e.title} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{e.title}</p>
                       <p className="text-muted-foreground truncate text-xs">
@@ -439,6 +449,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
           initial={editing}
           groups={groups}
           canScanScreen={!!state.can_scan_screen}
+          iconSrc={'icon' in editing && editing.icon ? icons[editing.icon] : null}
           onClose={() => setEditing(undefined)}
           onSaved={(uuid) => {
             setEditing(undefined)

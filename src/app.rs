@@ -83,6 +83,11 @@ impl App {
                 let bytes = B64.decode(param::<String>(&params, "b64")?).context("image data")?;
                 Ok(json!({ "text": crate::qr::decode(&bytes)? }))
             }
+            "icon.fetch" => {
+                let url: String = param(&params, "url")?;
+                let f = crate::favicon::fetch(&url).await?;
+                Ok(json!({ "b64": B64.encode(&f.data), "mime": f.mime }))
+            }
             "qr.scan_screen" => Ok(json!({ "text": crate::qr::scan_screen().await? })),
             "audit" => {
                 let limit: Option<usize> = param(&params, "limit")?;
@@ -349,7 +354,20 @@ impl App {
             "entries" => json!({
                 "entries": vault::list(&st.db, opt_str(params, "filter").as_deref()),
                 "groups": vault::groups(&st.db),
+                "icons": vault::icons(&st.db)
+                    .into_iter()
+                    .map(|(id, data)| (id, B64.encode(data)))
+                    .collect::<std::collections::BTreeMap<_, _>>(),
             }),
+            "entry.set_icon" => {
+                let png = match opt_str(params, "png_b64") {
+                    Some(b) => Some(B64.decode(b).context("icon data")?),
+                    None => None,
+                };
+                vault::set_icon(&mut st.db, &id()?, png)?;
+                st.persist()?;
+                json!({ "sync": auto_sync(&mut st).await })
+            }
             "entry.get" => json!(vault::entry_detail(&vault::find_entry(&st.db, &id()?)?)),
             "entry.save" => {
                 let input: EntryInput = param(params, "entry")?;

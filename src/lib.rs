@@ -1,6 +1,7 @@
 pub mod app;
 pub mod config;
 pub mod daemon;
+pub mod favicon;
 pub mod identity;
 pub mod mcp;
 pub mod onboard;
