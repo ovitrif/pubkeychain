@@ -108,8 +108,12 @@ pub async fn ensure_unlocked(cfg: &Config) -> Result<()> {
     Err(anyhow!(daemon::locked_msg(cfg)))
 }
 
+/// `never` (or `0`) is `Duration::ZERO`: the agent stays unlocked until `pkc lock`.
 pub fn parse_duration(s: &str) -> Result<Duration> {
     let s = s.trim();
+    if s == "never" {
+        return Ok(Duration::ZERO);
+    }
     let (num, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
     let n: u64 = num.parse().with_context(|| format!("bad duration `{s}`"))?;
     let secs = match unit {
@@ -117,7 +121,19 @@ pub fn parse_duration(s: &str) -> Result<Duration> {
         "m" => n * 60,
         "h" => n * 3600,
         "d" => n * 86400,
-        _ => bail!("bad duration unit in `{s}` (use s, m, h, d)"),
+        _ => bail!("bad duration unit in `{s}` (use s, m, h, d, or `never`)"),
     };
     Ok(Duration::from_secs(secs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations() {
+        assert_eq!(parse_duration("8h").unwrap(), Duration::from_secs(8 * 3600));
+        assert_eq!(parse_duration("never").unwrap(), Duration::ZERO);
+        assert!(parse_duration("5y").is_err());
+    }
 }

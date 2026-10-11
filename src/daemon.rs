@@ -88,7 +88,10 @@ impl State {
         if mtime != self.cfg_mtime {
             self.cfg_mtime = mtime;
             if let Ok(cfg) = Config::load_vault(&self.cfg.vault) {
-                self.ttl = Duration::from_secs(cfg.unlock_ttl_secs.max(60));
+                self.ttl = Duration::from_secs(match cfg.unlock_ttl_secs {
+                    0 => 0,
+                    s => s.max(60),
+                });
                 if cfg.identity != self.cfg.identity || cfg.homeserver != self.cfg.homeserver {
                     self.session = None;
                 }
@@ -528,7 +531,7 @@ pub async fn serve_shared(state: Shared, ready: impl FnOnce(Result<()>)) -> Resu
                 if st.closed {
                     break;
                 }
-                if st.last_used.elapsed() > st.ttl {
+                if !st.ttl.is_zero() && st.last_used.elapsed() > st.ttl {
                     audit(&format!("LOCK idle timeout{tag}"));
                     break;
                 }

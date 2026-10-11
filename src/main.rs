@@ -109,7 +109,7 @@ enum Cmd {
     },
     /// Unlock the vault and start the local agent that serves `run`, `http`, `totp` and `mcp`
     Unlock {
-        /// Lock automatically after this much inactivity (e.g. 30m, 8h, 2d)
+        /// Lock automatically after this much inactivity (e.g. 30m, 8h, 2d), or `never` for always-on agents
         #[arg(long)]
         ttl: Option<String>,
         /// Remember the master password in the OS keychain / owner-only file so agents can unlock headless
@@ -613,10 +613,11 @@ async fn real_main() -> Result<i32> {
                 } else {
                     format!(" `{}`", cfg.vault)
                 };
-                println!(
-                    "unlocked{which}; agent locks after {} of inactivity",
-                    humanize(ttl)
-                );
+                if ttl.is_zero() {
+                    println!("unlocked{which}; agent stays on until `pkc lock`");
+                } else {
+                    println!("unlocked{which}; agent locks after {} of inactivity", humanize(ttl));
+                }
             }
         }
         Cmd::Daemon { ttl_secs } => {
