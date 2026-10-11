@@ -54,7 +54,7 @@ docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb and
 
 Builds are unsigned. On macOS, the first launch needs right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Pubkeychain.app` for a copied build.
 
-Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. Click the menu bar icon for the vault in mini mode; right-click it for the status, Open, Generate password, Lock vault and Quit. Quitting locks the vault and stops the agents the app serves; for agents that must stay on, run `pkc unlock --ttl never` instead (see [Headless bots](#headless-bots-linux-server-grok-bot-ci)). Press `F` to switch between mini and full size. The app follows the system's light or dark appearance unless Settings → Appearance picks one. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
+Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. Click the menu bar icon for the vault in mini mode; right-click it for the status, Open, Generate password, Lock vault and Quit. Quitting locks the vault and stops the agents the app serves; for agents that must stay on, run `pkc unlock --ttl never` instead (see [Headless bots](#headless-bots-linux-server-grok-bot-ci)). Press `F` to switch between mini and full size. Settings (`⌘,`, or `Ctrl+,` on Windows and Linux) has Appearance: Auto follows the system light or dark mode, or pick Light or Dark. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
 
 ## Everyday use
 

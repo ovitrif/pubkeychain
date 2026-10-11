@@ -213,6 +213,11 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
       search.current?.select()
       return
     }
+    if (meta && e.key === ',') {
+      e.preventDefault()
+      setView({ kind: 'settings' })
+      return
+    }
     if (inField) return
     if (meta && !e.shiftKey && !e.altKey) {
       const action = { n: () => setEditing(blankEntry(groupForNew)), e: () => detail && setEditing(detail), l: async () => { await api.lock(); refresh() }, g: () => setGenOpen(true), b: () => copy('username'), t: () => copy('code') }[k]

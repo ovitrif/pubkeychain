@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { setThemePref, useThemePref, type ThemePref } from '@/lib/theme'
 import { api, type AppState } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { fillMissingIcons } from '@/lib/icons'
 
 const HOMESERVERS: Record<string, string> = {
@@ -16,6 +17,12 @@ const HOMESERVERS: Record<string, string> = {
   '8um71us3fyw6h8wbcxb5ar3rwusy1a6u49956ikzojg3gcwd1dty': 'Pubky production',
   '8pinxxgqs41n4aididenw5apqp1urfmzdztr8jt4abrkdn435ewo': 'Local testnet',
 }
+
+const THEMES: [ThemePref, string][] = [
+  ['system', 'Auto'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+]
 
 const TTLS = [
   ['900', '15 minutes'],
@@ -94,15 +101,24 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
           <Item title="Sync after every change" hint="Otherwise use the Sync button">
             <Switch checked={!!state.auto_sync} onCheckedChange={(v) => set('auto_sync', String(v))} aria-label="Sync after every change" />
           </Item>
-          <Item title="Appearance" hint="Follows macOS unless you pick one">
-            <Select value={theme} onValueChange={(v) => setThemePref(v as ThemePref)}>
-              <SelectTrigger className="w-36" data-testid="theme"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="system">System</SelectItem>
-                <SelectItem value="light">Light</SelectItem>
-                <SelectItem value="dark">Dark</SelectItem>
-              </SelectContent>
-            </Select>
+          <Item title="Appearance" hint="Auto follows your system">
+            <div role="radiogroup" aria-label="Appearance" data-testid="theme" className="bg-muted inline-flex h-8 rounded-lg p-[3px]">
+              {THEMES.map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={theme === v}
+                  onClick={() => setThemePref(v)}
+                  className={cn(
+                    'text-foreground/60 hover:text-foreground focus-visible:ring-ring/50 rounded-md border border-transparent px-3 text-sm font-medium transition-all outline-none focus-visible:ring-[3px]',
+                    theme === v && 'bg-background text-foreground dark:border-input dark:bg-input/30 shadow-sm',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </Item>
           <Item title="Lock after inactivity" hint="Applies to this app and to agents">
             <Select value={String(state.unlock_ttl_secs ?? 28800)} onValueChange={(v) => set('unlock_ttl', v === '0' ? 'never' : `${v}s`)}>
