@@ -33,7 +33,7 @@ Homeservers: `--homeserver staging` (default), `production`, `testnet` or a raw 
 
 ## Web and desktop app
 
-The same app runs in a browser tab and as a desktop app. It covers setup (new identity, recovery phrase, Pubky Ring QR, KeePass import), browsing and search, entries with copy, reveal, live TOTP, custom fields and attachments, agent policies, the password generator, sync, settings, and the agent audit log with MCP snippets.
+The same app runs in a browser tab and as a desktop app. It covers setup (new identity, recovery phrase, Pubky Ring QR, KeePass import), browsing and search, entries with copy, reveal, live TOTP, custom fields and attachments, agent policies, the password generator, sync, settings, and the agent audit log with CLI and MCP snippets.
 
 ```sh
 pkc web                 # opens http://127.0.0.1:<port>/#token=… in your browser
@@ -94,7 +94,7 @@ pkc http https://api.openai.com/v1/models -H "Authorization: Bearer {{Dev/OpenAI
 pkc totp Dev/AWS
 ```
 
-### MCP (Cursor, Claude Code, Codex)
+### MCP (optional, for agents without a shell)
 
 `pkc mcp` is a stdio MCP server with the tools `pkc_list`, `pkc_run`, `pkc_http`, `pkc_totp`, `pkc_create` and `pkc_status`.
 

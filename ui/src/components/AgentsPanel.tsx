@@ -7,17 +7,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api, type AppState } from '@/lib/api'
 
 const SNIPPETS: Record<string, { label: string; code: string }> = {
-  cursor: { label: 'Cursor', code: '// ~/.cursor/mcp.json\n{ "mcpServers": { "pkc": { "command": "pkc", "args": ["mcp"] } } }' },
-  claude: { label: 'Claude Code', code: 'claude mcp add pkc -- pkc mcp' },
-  codex: { label: 'Codex', code: '# ~/.codex/config.toml\n[mcp_servers.pkc]\ncommand = "pkc"\nargs = ["mcp"]' },
   cli: {
     label: 'CLI',
     code: [
+      '# Any agent with a shell: tell it to run secrets through pkc',
+      'pkc ls',
       'pkc run -e GITHUB_TOKEN=Dev/GitHub#token -- gh api user',
       'pkc http https://api.openai.com/v1/models -H "Authorization: Bearer {{Dev/OpenAI#api_key}}"',
       'pkc totp Dev/AWS',
     ].join('\n'),
   },
+  cursor: { label: 'Cursor MCP', code: '// ~/.cursor/mcp.json\n{ "mcpServers": { "pkc": { "command": "pkc", "args": ["mcp"] } } }' },
+  claude: { label: 'Claude Code MCP', code: 'claude mcp add pkc -- pkc mcp' },
+  codex: { label: 'Codex MCP', code: '# ~/.codex/config.toml\n[mcp_servers.pkc]\ncommand = "pkc"\nargs = ["mcp"]' },
 }
 
 function Code({ code }: { code: string }) {
@@ -86,7 +88,7 @@ export function AgentsPanel({ state }: { state: AppState }) {
 
       <div className="space-y-3">
         <h3 className="font-medium">Connect an agent</h3>
-        <Tabs defaultValue="cursor">
+        <Tabs defaultValue="cli">
           <TabsList>
             {Object.entries(SNIPPETS).map(([k, s]) => <TabsTrigger key={k} value={k}>{s.label}</TabsTrigger>)}
           </TabsList>

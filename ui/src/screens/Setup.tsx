@@ -180,7 +180,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               <ul className="text-muted-foreground grid gap-2 text-sm">
                 <li className="flex gap-2"><CheckIcon className="text-primary size-4 shrink-0" />Opens in KeePassXC, Strongbox and KeeWeb</li>
                 <li className="flex gap-2"><CheckIcon className="text-primary size-4 shrink-0" />Restore anywhere with a 12-word phrase or Pubky Ring</li>
-                <li className="flex gap-2"><CheckIcon className="text-primary size-4 shrink-0" />Works with Cursor, Claude Code and Codex over MCP</li>
+                <li className="flex gap-2"><CheckIcon className="text-primary size-4 shrink-0" />Works with any agent through the pkc CLI, or over MCP</li>
               </ul>
             </>
           )}
