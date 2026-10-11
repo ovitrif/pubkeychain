@@ -52,8 +52,8 @@ function urgencyColor(left: number, base: string) {
   const u = Math.min(Math.max(1 - left / WARN_SECS, 0), 1)
   if (u === 0) return base
   return u < 0.5
-    ? `color-mix(in oklch, oklch(0.83 0.17 75) ${u * 200}%, ${base})`
-    : `color-mix(in oklch, var(--destructive) ${(u - 0.5) * 200}%, oklch(0.83 0.17 75))`
+    ? `color-mix(in oklch, var(--warn) ${u * 200}%, ${base})`
+    : `color-mix(in oklch, var(--destructive) ${(u - 0.5) * 200}%, var(--warn))`
 }
 
 /** A ring that drains smoothly over the code's period. */

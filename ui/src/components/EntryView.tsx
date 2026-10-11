@@ -57,9 +57,12 @@ function Row({
   const [shown, setShown] = useState(false)
   if (!value) return null
   return (
-    <div className="group grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 py-2 @lg:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
-      <div className="text-muted-foreground truncate text-sm">{label}</div>
-      <div className={`min-w-0 truncate text-sm ${mono || secret ? 'font-mono' : ''}`} data-testid={testid}>
+    <div className="group grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-start gap-3 py-2 @lg:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
+      <div className="text-muted-foreground truncate pt-1.5 text-sm">{label}</div>
+      <div
+        className={cn('min-w-0 pt-1.5 text-sm', (mono || secret) && 'font-mono', href || (secret && !shown) ? 'truncate' : 'max-h-64 overflow-y-auto break-all whitespace-pre-wrap')}
+        data-testid={testid}
+      >
         {secret && !shown ? '••••••••••••' : href ? (
           <a href={href} onClick={external} className="hover:underline">{value}</a>
         ) : value}
@@ -202,7 +205,7 @@ export function EntryView({
         </div>
 
         <div className="glint surface space-y-3 rounded-xl border border-transparent p-4">
-          <h3 className="flex items-center gap-2 text-sm font-medium"><BotIcon className="text-primary size-4" />Agent access</h3>
+          <h3 className="flex items-center gap-2 text-sm font-medium"><BotIcon className="text-primary-ink size-4" />Agent access</h3>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">commands: {entry.policy.cmds?.join(', ') ?? 'any'}</Badge>
             <Badge variant="outline">hosts: {entry.policy.hosts?.join(', ') ?? (entry.url ? 'website host' : 'any')}</Badge>

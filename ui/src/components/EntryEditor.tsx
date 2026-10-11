@@ -16,6 +16,21 @@ import { api, type EntryDetail, type EntryInput, type Field } from '@/lib/api'
 
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
 
+/** A one-line field that grows to fit long or multiline values such as SSH keys. */
+function SecretInput({ value, onChange, ...props }: { value: string; onChange: (v: string) => void; id?: string; 'aria-label'?: string }) {
+  return (
+    <Textarea
+      {...props}
+      rows={Math.min(8, value.split('\n').length)}
+      className="max-h-48 min-h-9 flex-1 resize-none font-mono break-all"
+      value={value}
+      onChange={(x) => onChange(x.target.value)}
+      autoComplete="off"
+      spellCheck={false}
+    />
+  )
+}
+
 export function blankEntry(group = ''): EntryInput {
   return {
     group,
@@ -128,7 +143,7 @@ export function EntryEditor({
           <div className="space-y-2 sm:col-span-2">
             <Label htmlFor="password">Password</Label>
             <div className="flex gap-2">
-              <Input id="password" type="text" className="font-mono" value={e.password} onChange={(x) => set('password', x.target.value)} autoComplete="off" spellCheck={false} />
+              <SecretInput id="password" value={e.password} onChange={(v) => set('password', v)} />
               <Button variant="outline" onClick={() => setGen((g) => !g)}><WandSparklesIcon />Generate</Button>
             </div>
             {e.password && <StrengthBar password={e.password} />}
@@ -154,14 +169,14 @@ export function EntryEditor({
               </Button>
             </div>
             {e.fields.map((f, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i} className="flex items-start gap-2">
                 <Input aria-label="Field name" placeholder="api_key" value={f.name} onChange={(x) => setField(i, { name: x.target.value })} className="w-40" />
-                <Input aria-label="Field value" className="flex-1 font-mono" value={f.value} onChange={(x) => setField(i, { value: x.target.value })} />
-                <Label className="text-muted-foreground flex items-center gap-1.5 text-xs font-normal" title="Protected fields are encrypted in memory and hidden by default">
+                <SecretInput aria-label="Field value" value={f.value} onChange={(v) => setField(i, { value: v })} />
+                <Label className="text-muted-foreground flex h-9 items-center gap-1.5 text-xs font-normal" title="Protected fields are encrypted in memory and hidden by default">
                   <Switch checked={f.protected} onCheckedChange={(v) => setField(i, { protected: v })} />
                   secret
                 </Label>
-                <Button variant="ghost" size="icon-sm" aria-label="Remove field" onClick={() => set('fields', e.fields.filter((_, j) => j !== i))}>
+                <Button variant="ghost" size="icon-sm" className="mt-1" aria-label="Remove field" onClick={() => set('fields', e.fields.filter((_, j) => j !== i))}>
                   <XIcon />
                 </Button>
               </div>
@@ -176,7 +191,7 @@ export function EntryEditor({
             <Input id="tags" value={tags} onChange={(x) => setTags(x.target.value)} placeholder="work, infra" />
           </div>
           <div className="bg-muted/30 space-y-4 rounded-xl border p-4 sm:col-span-2">
-            <h3 className="flex items-center gap-2 text-sm font-medium"><ShieldIcon className="text-primary size-4" />Agent access</h3>
+            <h3 className="flex items-center gap-2 text-sm font-medium"><ShieldIcon className="text-primary-ink size-4" />Agent access</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="cmds">Only these commands</Label>

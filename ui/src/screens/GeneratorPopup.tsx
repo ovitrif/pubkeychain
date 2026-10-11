@@ -25,8 +25,8 @@ export function GeneratorPopup() {
   }, [])
 
   return (
-    <div className="bg-background flex h-screen flex-col overflow-hidden select-none">
-      <header data-tauri-drag-region className={cn('flex h-11 items-center gap-2 px-4 pt-1', overlayTitleBar && 'pl-20')}>
+    <div className={cn('bg-background flex h-screen flex-col overflow-hidden select-none', shell === 'desktop' && 'app-glow glint rounded-[17px]')}>
+      <header data-tauri-drag-region className={cn('flex h-11 items-center gap-2 px-4 pt-1', overlayTitleBar && 'pl-25')}>
         <Logo className="pointer-events-none size-5" />
         <span data-tauri-drag-region className="flex-1 text-sm font-semibold">
           Generate password

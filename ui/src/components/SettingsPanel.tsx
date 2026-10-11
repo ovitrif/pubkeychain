@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { setThemePref, useThemePref, type ThemePref } from '@/lib/theme'
 import { api, type AppState } from '@/lib/api'
 import { fillMissingIcons } from '@/lib/icons'
 
@@ -22,6 +23,7 @@ const TTLS = [
   ['28800', '8 hours'],
   ['86400', '1 day'],
   ['604800', '7 days'],
+  ['0', 'Never'],
 ]
 
 function Item({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
@@ -37,6 +39,7 @@ function Item({ title, hint, children }: { title: string; hint?: string; childre
 }
 
 export function SettingsPanel({ state, refresh }: { state: AppState; refresh: () => void }) {
+  const theme = useThemePref()
   const [phraseOpen, setPhraseOpen] = useState(false)
   const [pw, setPw] = useState('')
   const [phrase, setPhrase] = useState<string>()
@@ -91,8 +94,18 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
           <Item title="Sync after every change" hint="Otherwise use the Sync button">
             <Switch checked={!!state.auto_sync} onCheckedChange={(v) => set('auto_sync', String(v))} aria-label="Sync after every change" />
           </Item>
+          <Item title="Appearance" hint="Follows macOS unless you pick one">
+            <Select value={theme} onValueChange={(v) => setThemePref(v as ThemePref)}>
+              <SelectTrigger className="w-36" data-testid="theme"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="system">System</SelectItem>
+                <SelectItem value="light">Light</SelectItem>
+                <SelectItem value="dark">Dark</SelectItem>
+              </SelectContent>
+            </Select>
+          </Item>
           <Item title="Lock after inactivity" hint="Applies to this app and to agents">
-            <Select value={String(state.unlock_ttl_secs ?? 28800)} onValueChange={(v) => set('unlock_ttl', `${v}s`)}>
+            <Select value={String(state.unlock_ttl_secs ?? 28800)} onValueChange={(v) => set('unlock_ttl', v === '0' ? 'never' : `${v}s`)}>
               <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
               <SelectContent>{TTLS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
             </Select>

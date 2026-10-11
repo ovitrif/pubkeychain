@@ -28,7 +28,8 @@ import { EntryView } from '@/components/EntryView'
 import { EntryIcon } from '@/components/EntryIcon'
 import { Generator } from '@/components/Generator'
 import { SettingsPanel } from '@/components/SettingsPanel'
-import { api, copySecret, overlayTitleBar, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
+import { api, copySecret, overlayTitleBar, shell, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
+import { toggleMini } from '@/lib/window'
 import { cn } from '@/lib/utils'
 
 type View = { kind: 'all' } | { kind: 'totp' } | { kind: 'group'; path: string } | { kind: 'agents' } | { kind: 'settings' }
@@ -46,7 +47,7 @@ function NavItem({ active, icon, label, count, depth = 0, onClick, testid }: {
     <button
       onClick={onClick}
       data-testid={testid}
-      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${active ? 'bg-linear-to-r from-primary/15 to-primary/0 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${active ? 'bg-linear-to-r from-primary/15 to-primary/0 text-primary-ink' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
       style={{ paddingLeft: `${0.625 + depth * 0.875}rem` }}
     >
       {icon}
@@ -224,6 +225,11 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
       }
       return
     }
+    if (shell === 'desktop' && !inSearch && k === 'f' && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      toggleMini()
+      return
+    }
     if (!listView) return
     const i = visible.findIndex((x) => x.uuid === selected)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -288,7 +294,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     <div className="flex h-screen flex-col">
       <header
         data-tauri-drag-region={overlayTitleBar || undefined}
-        className={cn('hairline-b flex items-center border-b py-2.5', mini ? 'gap-2 px-3' : 'gap-4 px-4', overlayTitleBar && (mini ? 'pl-20' : 'pl-22'), overlayTitleBar && 'select-none')}
+        className={cn('hairline-b flex items-center border-b py-2.5', mini ? 'gap-2 px-3' : 'gap-4 px-4', overlayTitleBar && 'pl-25', overlayTitleBar && 'select-none')}
       >
         {mini ? <Logo className="size-6 shrink-0" /> : <Brand />}
         <div className="relative mx-auto w-full max-w-md">
@@ -420,7 +426,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
               </div>
               {visible.length > 0 && (
                 <p className="text-muted-foreground truncate border-t px-4 py-1.5 text-[11px]" data-testid="key-hints">
-                  ↑↓ move · {mini ? '←→ close/open · ' : ''}{mod}C password · {mod}B username · {mod}T code
+                  ↑↓ move · {mini ? '←→ close/open · ' : ''}{shell === 'desktop' ? `F ${mini ? 'full' : 'mini'} · ` : ''}{mod}C password · {mod}B username · {mod}T code
                 </p>
               )}
             </section>

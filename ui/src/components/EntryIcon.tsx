@@ -23,7 +23,7 @@ export function EntryIcon({ src, title, className }: { src?: string | null; titl
   return (
     <div
       className={cn(
-        'from-primary/25 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br to-[oklch(0.78_0.13_175/12%)] text-sm font-semibold uppercase',
+        'from-primary/25 text-primary-ink flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br to-[oklch(0.78_0.13_175/12%)] text-sm font-semibold uppercase',
         className,
       )}
     >

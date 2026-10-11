@@ -54,7 +54,7 @@ docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb and
 
 Builds are unsigned. On macOS, the first launch needs right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Pubkeychain.app` for a copied build.
 
-Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. The menu bar icon shows whether the vault is unlocked and serving agents, and has Open, Lock vault and Quit; quitting locks the vault. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
+Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. Click the menu bar icon for the vault in mini mode; right-click it for the status, Open, Generate password, Lock vault and Quit. Quitting locks the vault and stops the agents the app serves; for agents that must stay on, run `pkc unlock --ttl never` instead (see [Headless bots](#headless-bots-linux-server-grok-bot-ci)). Press `F` to switch between mini and full size. The app follows the system's light or dark appearance unless Settings → Appearance picks one. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
 
 ## Everyday use
 
@@ -138,16 +138,18 @@ await page.fill('#password', process.env.PASS);
 
 ```sh
 pkc init --phrase-stdin --password-file /etc/pkc/pass < /etc/pkc/phrase   # once
-pkc unlock --remember --password-file /etc/pkc/pass                         # agent unlocks itself later
+pkc unlock --remember --password-file /etc/pkc/pass --ttl never            # always-on agent
 ```
+
+`--ttl never` keeps the agent unlocked until `pkc lock`; the default locks it after 8 hours idle. The agent runs on its own, so it keeps serving after you quit the desktop app; the app's Quit only stops the agent the app itself hosts.
 
 As a systemd unit:
 
 ```ini
 [Service]
-ExecStart=/usr/local/bin/pkc unlock --foreground --password-file /etc/pkc/pass
+ExecStart=/usr/local/bin/pkc unlock --foreground --ttl never --password-file /etc/pkc/pass
 User=bot
-Restart=on-failure
+Restart=always
 ```
 
 On Linux, machine secrets (identity key, session, a remembered master password) are owner-only files in `~/.config/pkc/secrets/`. On macOS they go to the Keychain. Switch with `pkc secret-backend file|keychain`.

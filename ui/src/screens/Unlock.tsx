@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Brand, shortPubky } from '@/components/Brand'
-import { api, type AppState } from '@/lib/api'
+import { api, shell, type AppState } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
 export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () => void }) {
   const [password, setPassword] = useState('')
@@ -27,8 +28,11 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <form onSubmit={submit} className="bg-card surface glint w-full max-w-sm space-y-6 rounded-2xl border border-transparent p-8 shadow-2xl shadow-black/40">
+    <div className={cn('flex min-h-screen items-center justify-center', shell === 'desktop' ? 'pt-6' : 'p-6')}>
+      <form
+        onSubmit={submit}
+        className={cn('w-full max-w-sm space-y-6 p-8', shell !== 'desktop' && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}
+      >
         <Brand />
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Unlock your vault</h1>

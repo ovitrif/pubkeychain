@@ -58,7 +58,7 @@ export function AgentsPanel({ state }: { state: AppState }) {
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-8" data-testid="agents-panel">
       <div className="flex items-start gap-4">
-        <div className="bg-primary/10 rounded-xl p-3"><BotIcon className="text-primary size-6" /></div>
+        <div className="bg-primary/10 rounded-xl p-3"><BotIcon className="text-primary-ink size-6" /></div>
         <div className="flex-1 space-y-1">
           <h2 className="text-xl font-semibold">Agents</h2>
           <p className="text-muted-foreground text-sm">
@@ -72,13 +72,13 @@ export function AgentsPanel({ state }: { state: AppState }) {
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">Agent socket</p>
           <p className="mt-1 flex items-center gap-2 font-medium" data-testid="agent-status">
-            {serving ? <CheckCircle2Icon className="text-primary size-4" /> : <CircleDashedIcon className="size-4" />}
+            {serving ? <CheckCircle2Icon className="text-primary-ink size-4" /> : <CircleDashedIcon className="size-4" />}
             {serving ? (state.agent.hosted ? 'Served by this app' : 'Served by pkc unlock') : 'Not running'}
           </p>
         </div>
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">Locks after idle</p>
-          <p className="mt-1 font-medium">{Math.round((state.unlock_ttl_secs ?? 0) / 3600)} h</p>
+          <p className="mt-1 font-medium">{state.unlock_ttl_secs === 0 ? 'Never' : `${Math.round((state.unlock_ttl_secs ?? 0) / 3600)} h`}</p>
         </div>
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">Entries available</p>

@@ -19,7 +19,8 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Brand, StrengthBar } from '@/components/Brand'
-import { api, external, fileToBase64 } from '@/lib/api'
+import { api, external, fileToBase64, shell } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
 type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working' | 'done'
 const STEPS: Step[] = ['welcome', 'server', 'identity', 'vault', 'password']
@@ -153,8 +154,8 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="bg-card surface glint w-full max-w-xl rounded-2xl border border-transparent shadow-2xl shadow-black/40">
+    <div className={cn('flex min-h-screen items-center justify-center', shell === 'desktop' ? 'pt-6' : 'p-6')}>
+      <div className={cn('w-full max-w-xl', shell !== 'desktop' && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}>
         <div className="flex items-center justify-between border-b px-8 py-5">
           <Brand />
           {idx > 0 && (
@@ -178,9 +179,9 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                 </p>
               </div>
               <ul className="text-muted-foreground grid gap-2 text-sm">
-                <li className="flex gap-2"><CheckIcon className="text-primary size-4 shrink-0" />Opens in KeePassXC, Strongbox and KeeWeb</li>
-                <li className="flex gap-2"><CheckIcon className="text-primary size-4 shrink-0" />Restore anywhere with a 12-word phrase or Pubky Ring</li>
-                <li className="flex gap-2"><CheckIcon className="text-primary size-4 shrink-0" />Works with any agent through the pkc CLI, or over MCP</li>
+                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Opens in KeePassXC, Strongbox and KeeWeb</li>
+                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Restore anywhere with a 12-word phrase or Pubky Ring</li>
+                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Works with any agent through the pkc CLI, or over MCP</li>
               </ul>
             </>
           )}
@@ -244,7 +245,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                     <>
                       <img src={`data:image/svg+xml;utf8,${encodeURIComponent(ring.svg)}`} alt="Pubky Ring QR code" className="size-56 rounded-lg bg-white p-2" />
                       {ring.pubky ? (
-                        <p className="text-primary flex items-center gap-2 text-sm"><CheckIcon className="size-4" />Approved in Ring</p>
+                        <p className="text-primary-ink flex items-center gap-2 text-sm"><CheckIcon className="size-4" />Approved in Ring</p>
                       ) : ring.error ? (
                         <p className="text-destructive text-sm">{ring.error}</p>
                       ) : (
@@ -311,7 +312,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
 
           {step === 'working' && (
             <div className="flex flex-col items-center gap-4 py-10">
-              <Loader2Icon className="text-primary size-8 animate-spin" />
+              <Loader2Icon className="text-primary-ink size-8 animate-spin" />
               <p className="text-muted-foreground text-sm">Setting up your vault{offline ? '' : ' and syncing'}…</p>
             </div>
           )}

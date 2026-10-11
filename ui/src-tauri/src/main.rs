@@ -45,6 +45,22 @@ fn show(handle: &AppHandle) {
     }
 }
 
+/// The tray's left click: the main window in mini mode, centred, tall enough for a dozen entries.
+fn show_mini(handle: &AppHandle) {
+    let Some(w) = handle.get_webview_window("main") else { return };
+    let _ = w.set_fullscreen(false);
+    let _ = w.unmaximize();
+    let screen_h = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.size().to_logical::<f64>(m.scale_factor()).height)
+        .unwrap_or(900.0);
+    let _ = w.set_size(tauri::LogicalSize::new(420.0, (screen_h - 160.0).clamp(560.0, 780.0)));
+    let _ = w.center();
+    show(handle);
+}
+
 /// A small always-on-top password generator; needs neither the main window nor an unlocked vault.
 fn show_generator(handle: &AppHandle) {
     if let Some(w) = handle.get_webview_window("generator") {
@@ -64,7 +80,7 @@ fn show_generator(handle: &AppHandle) {
     let built = built
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(14.0, 18.0));
+        .traffic_light_position(tauri::LogicalPosition::new(20.0, 27.25));
     #[cfg(not(target_os = "macos"))]
     let built = built.decorations(false);
     let built = built.build();
@@ -102,7 +118,7 @@ fn main() {
             let generator =
                 MenuItem::with_id(app, "generator", "Generate password…", true, None::<&str>)?;
             let lock = MenuItem::with_id(app, "lock", "Lock vault", false, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit (stops agent access)", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
                 &[&status, &PredefinedMenuItem::separator(app)?, &open, &generator, &lock, &PredefinedMenuItem::separator(app)?, &quit],
@@ -123,6 +139,8 @@ fn main() {
                         format!("Unlocked · {entries}")
                     };
                     let _ = status.set_text(&text);
+                    let hosted = state["agent"]["hosted"].as_bool().unwrap_or(false);
+                    let _ = quit.set_text(if hosted { "Quit (stops agent access)" } else { "Quit" });
                     let _ = lock.set_enabled(unlocked);
                     if let Some(tray) = handle_status.tray_by_id("pkc") {
                         let _ = tray.set_tooltip(Some(format!("Pubkeychain: {text}")));
@@ -131,10 +149,10 @@ fn main() {
                 }
             });
             let core_menu = core.clone();
-            let mut tray = TrayIconBuilder::with_id("pkc")
-                .tooltip("Pubkeychain")
-                .menu(&menu)
-                .show_menu_on_left_click(true)
+            let tray = TrayIconBuilder::with_id("pkc").tooltip("Pubkeychain");
+            #[cfg(not(target_os = "macos"))]
+            let tray = tray.menu(&menu).show_menu_on_left_click(false);
+            let mut tray = tray
                 .on_menu_event(move |handle, event| match event.id().as_ref() {
                     "open" => show(handle),
                     "generator" => show_generator(handle),
@@ -154,18 +172,26 @@ fn main() {
                     }
                     _ => {}
                 })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
-                    | TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                        && !cfg!(target_os = "macos")
-                    {
-                        show(tray.app_handle());
+                // AppKit opens an attached menu on any click, so the menu is attached only for a right click.
+                .on_tray_icon_event(move |tray, event| match event {
+                    TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
+                        show_mini(tray.app_handle());
                     }
+                    #[cfg(target_os = "macos")]
+                    TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => {
+                        let _ = tray.set_menu(Some(menu.clone()));
+                        let _ = tray.with_inner_tray_icon(|t| t.show_menu());
+                        let _ = tray.set_menu(None::<Menu<tauri::Wry>>);
+                    }
+                    _ => {}
                 });
+            #[cfg(target_os = "macos")]
+            {
+                tray = tray
+                    .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?)
+                    .icon_as_template(true);
+            }
+            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
