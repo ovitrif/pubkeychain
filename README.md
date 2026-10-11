@@ -5,7 +5,7 @@
 A KeePass keychain for humans and agents, synced over [Pubky](https://pubky.org).
 
 - **KeePass native.** The vault is a plain KDBX 4 file (Argon2id). Open it in KeePassXC, KeeWeb or Strongbox, or import an existing `.kdbx` (KDBX 3.1 and 4, password and/or keyfile).
-- **Synced over Pubky.** The encrypted vault lives under your identity's private `/priv` space on a homeserver (staging by default). Devices merge edits with KeePass's own merge, so concurrent changes are kept.
+- **Synced over Pubky.** The encrypted vault lives under your identity's private `/priv` space on a homeserver (staging by default). Every change syncs, and an unlocked vault also syncs once a minute, so edits made offline go out once you're back online. Devices merge edits per entry: the newest edit wins and the other goes into the entry's history, where the app shows what each edit changed and restores any version.
 - **Agents use secrets without seeing them.** An agent asks `pkc` to run a command, make an HTTP call or produce a TOTP code. `pkc` injects the secret and redacts it from everything the agent sees.
 - **Your key, or your Ring.** `pkc` can create an identity and give you a 12-word recovery phrase that restores in Pubky Ring. Or it can sign in with Pubky Ring by QR code, so the machine gets a scoped session and never holds your secret key.
 
@@ -192,7 +192,7 @@ cargo build && pnpm -C ui e2e                # Playwright against pkc web (PKC_S
 PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" pnpm -C ui e2e e2e/staging.spec.ts
 ```
 
-The launch video, the walkthrough and the README animation are a [Remotion](https://remotion.dev) project in `media/`, cut from footage the app records of itself in its desktop layout (`?chrome=desktop`). Narration comes from [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (model files in `~/.cache/kokoro`), using the lines in `media/src/narration.json`; music and sound effects are synthesised by `media/audio.py`:
+The launch video, the walkthrough and the README animation are a [Remotion](https://remotion.dev) project in `media/`, cut from footage the app records of itself in its desktop layout (`?chrome=desktop`). Narration comes from [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (model files in `~/.cache/kokoro`), using the lines in `media/src/narration.json`; music and sound effects are synthesised by `media/audio.py`. The demo vault the footage uses, `media/assets/demo.kdbx`, gets a year of edit history from `uv run media/demo_history.py media/assets/demo.kdbx` (safe to rerun):
 
 ```sh
 cargo build && PKC_CAPTURE=1 pnpm -C ui exec playwright test capture --workers 1   # footage into media/public/footage

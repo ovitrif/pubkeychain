@@ -15,6 +15,7 @@ export type AppState = {
   vault_path?: string
   remote_path?: string
   auto_sync?: boolean
+  synced?: boolean
   unlock_ttl_secs?: number
   allow_totp?: boolean
   bind_to_entry_host?: boolean
@@ -59,6 +60,9 @@ export type EntryDetail = {
   modified: string | null
   history: number
 }
+
+/** An earlier version of an entry, from its KeePass history. */
+export type Version = Pick<EntryDetail, 'modified' | 'title' | 'username' | 'password' | 'url' | 'notes' | 'otp' | 'fields'>
 
 export type EntryInput = Omit<EntryDetail, 'uuid' | 'path' | 'attachments' | 'icon' | 'created' | 'modified' | 'history'> & {
   uuid?: string
@@ -135,6 +139,8 @@ export const api = {
   entry: (id: string) => call<EntryDetail>('entry.get', { id }),
   save: (entry: EntryInput) => call<{ uuid: string; sync: SyncResult }>('entry.save', { entry }),
   remove: (id: string) => call<{ sync: SyncResult }>('entry.delete', { id }),
+  history: (id: string) => call<{ versions: Version[] }>('entry.history', { id }),
+  restore: (id: string, modified: string) => call<{ sync: SyncResult }>('entry.restore', { id, modified }),
   totp: (id: string) => call<{ code: string; remaining: number; period: number }>('entry.totp', { id }),
   attachment: (id: string, name: string) => call<{ b64: string }>('attachment.get', { id, name }),
   attach: (id: string, name: string, b64: string) => call<{ sync: SyncResult }>('attachment.add', { id, name, b64 }),

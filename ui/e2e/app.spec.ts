@@ -70,6 +70,23 @@ test('local vault: setup, entries, TOTP, attachments, agents, lock', async ({ pa
   await page.getByLabel('Search').fill('github')
   await expect(page.getByTestId('entry-list')).toContainText('GitHub Work')
 
+  // History lists what each edit changed; restoring keeps the current version too.
+  await view.getByRole('button', { name: /earlier version/ }).click()
+  const history = page.getByRole('dialog')
+  const versions = history.getByTestId('version')
+  await expect(versions.first()).toContainText(/Title\s*GitHub\s*→\s*GitHub Work/)
+  await shot(page, '06-history')
+  await versions.nth(1).getByRole('button', { name: 'Restore' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore' }).click()
+  await expect(view.getByTestId('entry-title')).toHaveText('GitHub')
+  // KeePass timestamps have one-second resolution.
+  await page.waitForTimeout(1100)
+  await view.getByRole('button', { name: /earlier version/ }).click()
+  await expect(versions.first()).toContainText(/Title\s*GitHub Work\s*→\s*GitHub/)
+  await versions.nth(1).getByRole('button', { name: 'Restore' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Restore' }).click()
+  await expect(view.getByTestId('entry-title')).toHaveText('GitHub Work')
+
   // Settings show the identity.
   await page.getByTestId('nav-settings').click()
   await expect(page.getByTestId('settings-pubky')).toHaveText(/^pubky/)

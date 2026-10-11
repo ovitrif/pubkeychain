@@ -112,12 +112,16 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     }
   }, [refresh])
 
+  // Only the latest request may set the detail; an older reply would show stale fields.
+  const detailSeq = useRef(0)
   const loadDetail = useCallback(async (id?: string) => {
+    const seq = ++detailSeq.current
     if (!id) return setDetail(undefined)
     try {
-      setDetail(await api.entry(id))
+      const d = await api.entry(id)
+      if (seq === detailSeq.current) setDetail(d)
     } catch {
-      setDetail(undefined)
+      if (seq === detailSeq.current) setDetail(undefined)
     }
   }, [])
 

@@ -70,6 +70,7 @@ impl App {
             "setup.ring_start" => self.ring_start(&params).await,
             "setup.ring_poll" => self.ring_poll().await,
             "setup.run" => self.setup(&params).await,
+            "connect" => self.connect(&params).await,
             "unlock" => self.unlock(&params).await,
             "lock" => self.lock().await,
             "generate" => {
@@ -153,6 +154,7 @@ impl App {
             out["vault_path"] = json!(cfg.vault_path.display().to_string());
             out["remote_path"] = json!(cfg.remote_path);
             out["auto_sync"] = json!(cfg.auto_sync);
+            out["synced"] = json!(crate::sync::SyncState::load(cfg).is_ok_and(|s| s.base_hash.is_some()));
             out["unlock_ttl_secs"] = json!(cfg.unlock_ttl_secs);
             out["allow_totp"] = json!(cfg.agent.allow_totp);
             out["bind_to_entry_host"] = json!(cfg.agent.bind_to_entry_host);
@@ -168,27 +170,41 @@ impl App {
     }
 
     fn setup_config(params: &Value) -> Result<Config> {
+        let mut cfg = Config::new("staging", Config::default_vault_path()?);
+        Self::apply_homeserver(&mut cfg, params)?;
+        Ok(cfg)
+    }
+
+    /// The `homeserver` (preset or key) and `testnet` params of setup and connect.
+    fn apply_homeserver(cfg: &mut Config, params: &Value) -> Result<()> {
         let homeserver = opt_str(params, "homeserver").unwrap_or_else(|| "staging".into());
         let testnet = params
             .get("testnet")
             .and_then(Value::as_bool)
             .unwrap_or(homeserver == "testnet");
-        let mut cfg = Config::new(&homeserver, Config::default_vault_path()?);
         cfg.homeserver = if testnet {
             config::TESTNET_HOMESERVER.to_string()
         } else {
             config::resolve_homeserver(&homeserver)?
         };
         cfg.testnet = testnet;
-        Ok(cfg)
+        Ok(())
     }
 
+    /// A Ring sign-in for setup, or with `connect` for a vault that was set up on this device only.
     async fn ring_start(&self, params: &Value) -> Result<Value> {
-        if Config::exists() {
-            bail!("already set up");
-        }
-        config::ensure_private_dir(&config::home()?)?;
-        let cfg = Self::setup_config(params)?;
+        let connect = params.get("connect").and_then(Value::as_bool).unwrap_or(false);
+        let cfg = if connect {
+            let mut cfg = Config::load()?;
+            Self::apply_homeserver(&mut cfg, params)?;
+            cfg
+        } else {
+            if Config::exists() {
+                bail!("already set up");
+            }
+            config::ensure_private_dir(&config::home()?)?;
+            Self::setup_config(params)?
+        };
         let flow = identity::start_ring_flow(&cfg, opt_str(params, "invite"))?;
         let url = flow.authorization_url().to_string();
         let svg = qrcode::QrCode::new(url.as_bytes())
@@ -298,6 +314,74 @@ impl App {
         }))
     }
 
+    /// Put a vault kept on this device only onto a homeserver: sign in (or sign up) with this
+    /// device's identity, a recovery phrase or Pubky Ring, then sync. Nothing changes if it fails.
+    async fn connect(&self, params: &Value) -> Result<Value> {
+        let shared = self.shared().await?;
+        let mut cfg = Config::load()?;
+        Self::apply_homeserver(&mut cfg, params)?;
+        let invite = opt_str(params, "invite");
+        let old_keypair = identity::load_keypair()?;
+        let kind = opt_str(params, "identity").unwrap_or_else(|| "key".into());
+        let mut phrase = None;
+        match kind.as_str() {
+            "key" => {
+                let kp = old_keypair.clone().context("this device has no identity key; restore one or use Pubky Ring")?;
+                if identity::session(&cfg).await.is_err() {
+                    identity::signup(&cfg, &kp, invite.as_deref()).await?;
+                }
+            }
+            "phrase" => {
+                let words = opt_str(params, "phrase").ok_or_else(|| anyhow!("enter the 12-word recovery phrase"))?;
+                let words = Zeroizing::new(words.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase());
+                let kp = identity::keypair_from_phrase(&words)?;
+                cfg.identity = Some(IdentityKind::Key);
+                cfg.pubky = Some(kp.public_key().to_string());
+                if let Err(e) = onboard::adopt_keypair(&cfg, &kp, invite.as_deref()).await {
+                    if let Some(old) = &old_keypair {
+                        identity::store_keypair(old)?;
+                    }
+                    return Err(e);
+                }
+                phrase = Some(words);
+            }
+            "ring" => {
+                let pubky = match self.ring_poll().await?.get("pubky").and_then(Value::as_str) {
+                    Some(p) => p.to_string(),
+                    None => bail!("approve the sign-in in Pubky Ring first"),
+                };
+                cfg.identity = Some(IdentityKind::Grant);
+                cfg.pubky = Some(pubky);
+            }
+            other => bail!("unknown identity choice `{other}`"),
+        }
+        cfg.auto_sync = true;
+
+        let mut st = shared.lock().await;
+        let before = st.cfg.clone();
+        st.set_cfg(cfg.clone());
+        let synced = st.sync_now().await;
+        let message = match synced {
+            Ok(m) => m,
+            Err(e) => {
+                st.set_cfg(before);
+                if kind == "phrase"
+                    && let Some(old) = &old_keypair
+                {
+                    identity::store_keypair(old)?;
+                }
+                return Err(e);
+            }
+        };
+        cfg.save()?;
+        if let Some(words) = &phrase {
+            secrets::store(secrets::RECOVERY_PHRASE, words)?;
+        }
+        drop(st);
+        self.inner.lock().await.ring = None;
+        Ok(json!({ "pubky": cfg.pubky, "sync": message }))
+    }
+
     async fn unlock(&self, params: &Value) -> Result<Value> {
         if self.shared().await.is_ok() {
             return Ok(json!({ "unlocked": true }));
@@ -369,6 +453,14 @@ impl App {
                 json!({ "sync": auto_sync(&mut st).await })
             }
             "entry.get" => json!(vault::entry_detail(&vault::find_entry(&st.db, &id()?)?)),
+            "entry.history" => json!({ "versions": vault::entry_history(&vault::find_entry(&st.db, &id()?)?) }),
+            "entry.restore" => {
+                let eid = vault::restore_version(&mut st.db, &id()?, &param::<String>(params, "modified")?)?;
+                st.persist()?;
+                let path = st.db.entry(eid).map(|e| vault::entry_path(&e)).unwrap_or_default();
+                daemon::audit(&format!("RESTORE {path} (app)"));
+                json!({ "sync": auto_sync(&mut st).await })
+            }
             "entry.save" => {
                 let input: EntryInput = param(params, "entry")?;
                 let eid = vault::save_entry(&mut st.db, &input)?;

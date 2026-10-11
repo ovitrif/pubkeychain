@@ -4,6 +4,7 @@ import {
   CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  HistoryIcon,
   EyeIcon,
   EyeOffIcon,
   PaperclipIcon,
@@ -28,6 +29,7 @@ import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { TotpCode, useTotp } from '@/components/Totp'
 import { EntryIcon } from '@/components/EntryIcon'
+import { EntryHistory } from '@/components/EntryHistory'
 import { cn } from '@/lib/utils'
 import { api, copySecret, downloadBase64, external, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
 
@@ -39,7 +41,7 @@ export function syncToast(prefix: string, sync: SyncResult) {
   else toast.warning(`${prefix}, sync failed (kept locally): ${sync.message}`)
 }
 
-function Row({
+export function Row({
   label,
   value,
   secret,
@@ -119,6 +121,7 @@ export function EntryView({
 }) {
   const totp = useTotp(entry.uuid, !!entry.otp && allowTotp)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const href = entry.url ? (entry.url.includes('://') ? entry.url : `https://${entry.url}`) : undefined
   const mainSecret = entry.password ? undefined : entry.fields.find((f) => f.protected)?.name
@@ -241,10 +244,16 @@ export function EntryView({
         </div>
 
         <Separator />
-        <p className="text-muted-foreground text-xs">
-          {entry.modified && `Modified ${new Date(entry.modified).toLocaleString()}`}
-          {entry.history > 0 && ` · ${entry.history} earlier version${entry.history > 1 ? 's' : ''} kept`}
-        </p>
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+          {entry.modified && <span>Modified {new Date(entry.modified).toLocaleString()}</span>}
+          {entry.history > 0 && (
+            <Button variant="ghost" size="xs" className="text-muted-foreground -ml-1.5" onClick={() => setHistoryOpen(true)}>
+              <HistoryIcon />
+              {entry.history} earlier version{entry.history > 1 ? 's' : ''}
+            </Button>
+          )}
+        </div>
+        <EntryHistory entry={entry} open={historyOpen} onOpenChange={setHistoryOpen} onChanged={onChanged} />
       </div>
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>

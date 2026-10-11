@@ -40,6 +40,8 @@ pub struct State {
     pub(crate) ttl: Duration,
     session: Option<pubky::PubkySession>,
     pub(crate) last_sync: Option<String>,
+    /// When the background sync runs next; edits made offline are pushed (and merged) once it succeeds.
+    next_sync: Instant,
     /// Hash of the vault file as this daemon last read or wrote it.
     disk_hash: String,
     /// When the config file was last read; a newer one is picked up live (`pkc config set`, the app).
@@ -50,6 +52,8 @@ pub struct State {
 }
 
 pub type Shared = Arc<Mutex<State>>;
+
+const SYNC_EVERY: Duration = Duration::from_secs(60);
 
 /// Open the vault into a shared unlocked state.
 pub fn open(cfg: Config, creds: Credentials, ttl: Duration) -> Result<Shared> {
@@ -64,6 +68,7 @@ pub fn open(cfg: Config, creds: Credentials, ttl: Duration) -> Result<Shared> {
         ttl,
         session: None,
         last_sync: None,
+        next_sync: Instant::now() + SYNC_EVERY,
         disk_hash,
         cfg_mtime,
         closed: false,
@@ -107,6 +112,12 @@ impl State {
             audit("RELOAD vault changed on disk");
         }
         Ok(())
+    }
+
+    /// Switch to another identity or homeserver; the next sync signs in again.
+    pub(crate) fn set_cfg(&mut self, cfg: Config) {
+        self.cfg = cfg;
+        self.session = None;
     }
 
     pub(crate) async fn session(&mut self) -> Result<pubky::PubkySession> {
@@ -535,6 +546,8 @@ pub async fn serve_shared(state: Shared, ready: impl FnOnce(Result<()>)) -> Resu
                     audit(&format!("LOCK idle timeout{tag}"));
                     break;
                 }
+                drop(st);
+                background_sync(&state).await;
             }
             _ = tokio::signal::ctrl_c() => { audit(&format!("LOCK signal{tag}")); break; }
         }
@@ -542,6 +555,19 @@ pub async fn serve_shared(state: Shared, ready: impl FnOnce(Result<()>)) -> Resu
     let _ = std::fs::remove_file(&sock);
     state.lock().await.close();
     Ok(())
+}
+
+/// Sync when due, so remote changes arrive and offline edits go out without waiting for a write.
+async fn background_sync(state: &Shared) {
+    let mut st = state.lock().await;
+    if !st.cfg.auto_sync || st.cfg.identity.is_none() || Instant::now() < st.next_sync {
+        return;
+    }
+    st.next_sync = Instant::now() + SYNC_EVERY;
+    if st.refresh_from_disk().is_err() {
+        return;
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(30), st.sync_now()).await;
 }
 
 impl State {

@@ -3,7 +3,7 @@ import { ImagesIcon, KeyRoundIcon, Loader2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/PasswordInput'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -32,6 +32,12 @@ const TTLS = [
   ['604800', '7 days'],
   ['0', 'Never'],
 ]
+
+/** `last_sync` is "<unix seconds> (<outcome>)". */
+function lastSync(s: string | null | undefined) {
+  const at = Number(s?.split(' ')[0])
+  return at ? `Last ${new Date(at * 1000).toLocaleTimeString(undefined, { timeStyle: 'short' })}` : 'Automatic'
+}
 
 function Item({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -102,7 +108,7 @@ function TouchIdItem() {
           <DialogHeader><DialogTitle>Unlock with Touch ID</DialogTitle></DialogHeader>
           <form id="touch-id-form" className="space-y-2" onSubmit={enable}>
             <Label htmlFor="tid">Confirm with your master password</Label>
-            <Input id="tid" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
+            <PasswordInput id="tid" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
             {err && <p className="text-destructive text-sm">{err}</p>}
           </form>
           <DialogFooter>
@@ -169,9 +175,11 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       <section className="space-y-1">
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Vault</h3>
         <div className="divide-y rounded-xl border px-4">
-          <Item title="Sync after every change" hint="Otherwise use the Sync button">
-            <Switch checked={!!state.auto_sync} onCheckedChange={(v) => set('auto_sync', String(v))} aria-label="Sync after every change" />
-          </Item>
+          {state.synced && (
+            <Item title="Sync" hint="After every change and every minute; offline edits merge once you're back online">
+              <span className="text-muted-foreground text-sm" data-testid="settings-sync">{lastSync(state.last_sync)}</span>
+            </Item>
+          )}
           <Item title="Appearance" hint="Auto follows your system">
             <div role="radiogroup" aria-label="Appearance" data-testid="theme" className="bg-muted inline-flex h-8 rounded-lg p-[3px]">
               {THEMES.map(([v, label]) => (
@@ -244,7 +252,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               }}
             >
               <Label htmlFor="pp">Confirm with your master password</Label>
-              <Input id="pp" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
+              <PasswordInput id="pp" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />
               {err && <p className="text-destructive text-sm">{err}</p>}
             </form>
           )}

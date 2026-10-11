@@ -6,7 +6,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use keepass::{
     Database, DatabaseKey,
     config::{DatabaseVersion, KdfConfig},
-    db::{EntryId, EntryRef, GroupId, GroupRef, Value, fields},
+    db::{Entry, EntryId, EntryRef, GroupId, GroupRef, History, Value, fields},
 };
 use serde::Serialize;
 use zeroize::Zeroizing;
@@ -636,6 +636,90 @@ pub fn entry_detail(entry: &EntryRef<'_>) -> EntryDetail {
     }
 }
 
+/// An earlier version of an entry, as kept in its KeePass history.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Version {
+    pub modified: Option<String>,
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub url: String,
+    pub notes: String,
+    pub otp: String,
+    pub fields: Vec<Field>,
+}
+
+/// The entry's earlier versions, newest first.
+pub fn entry_history(entry: &EntryRef<'_>) -> Vec<Version> {
+    let Some(history) = entry.history.as_ref() else {
+        return Vec::new();
+    };
+    let mut versions: Vec<Version> = history
+        .get_entries()
+        .iter()
+        .map(|e| {
+            let get = |k: &str| e.get(k).unwrap_or("").to_string();
+            let mut fields: Vec<Field> = e
+                .fields
+                .iter()
+                .filter(|(k, _)| {
+                    !STANDARD_FIELDS.contains(&k.as_str()) && !POLICY_FIELDS.contains(&k.as_str())
+                })
+                .map(|(k, v)| Field {
+                    name: k.clone(),
+                    value: v.get().clone(),
+                    protected: v.is_protected(),
+                })
+                .collect();
+            fields.sort_by(|a, b| a.name.cmp(&b.name));
+            Version {
+                modified: e
+                    .times
+                    .last_modification
+                    .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+                title: get(fields::TITLE),
+                username: get(fields::USERNAME),
+                password: get(fields::PASSWORD),
+                url: get(fields::URL),
+                notes: get(fields::NOTES),
+                otp: get(fields::OTP),
+                fields,
+            }
+        })
+        .collect();
+    versions.sort_by(|a, b| b.modified.cmp(&a.modified));
+    versions
+}
+
+/// Bring back the fields and tags of an earlier version; the current one moves into history.
+pub fn restore_version(db: &mut Database, uuid: &str, modified: &str) -> Result<EntryId> {
+    let id = find_entry_id(db, uuid)?;
+    let old = db
+        .entry(id)
+        .and_then(|e| {
+            e.history.as_ref().and_then(|h| {
+                h.get_entries()
+                    .iter()
+                    .find(|v| {
+                        v.times
+                            .last_modification
+                            .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+                            .as_deref()
+                            == Some(modified)
+                    })
+                    .cloned()
+            })
+        })
+        .ok_or_else(|| anyhow!("no version from {modified}"))?;
+    let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
+    entry.edit_tracking(|t| {
+        t.fields = old.fields.clone();
+        t.tags = old.tags.clone();
+        t.times.last_modification = Some(keepass::db::Times::now());
+    });
+    Ok(id)
+}
+
 /// A full entry as edited in the UI; saving replaces every field (absent custom fields are removed).
 #[derive(Debug, Clone, serde::Deserialize, Default)]
 #[serde(default)]
@@ -791,8 +875,50 @@ pub fn save_entry(db: &mut Database, input: &EntryInput) -> Result<EntryId> {
 
 /// Merge `other` into `db` (KeePass-style, newest change wins per entry, history kept).
 pub fn merge(db: &mut Database, other: &Database) -> Result<usize> {
-    let log = db.merge(other).map_err(|e| anyhow!("merge failed: {e}"))?;
+    // keepass 0.15 drops the older side's current version when the destination wins, and skips
+    // entries whose current versions match, leaving their histories unmerged. File every version
+    // into both sides' histories first so no edit is lost.
+    let mut other = other.clone();
+    let ids: Vec<EntryId> = db.iter_all_entries().map(|e| e.id()).collect();
+    for id in ids {
+        let (Some(mine), Some(theirs)) = (db.entry(id), other.entry(id)) else {
+            continue;
+        };
+        let same = mine.fields == theirs.fields && mine.tags == theirs.tags;
+        let (m, t) = (mine.times.last_modification, theirs.times.last_modification);
+        let mut for_mine: Vec<Entry> = theirs.history.iter().flat_map(|h| h.get_entries()).cloned().collect();
+        let mut for_theirs: Vec<Entry> = mine.history.iter().flat_map(|h| h.get_entries()).cloned().collect();
+        if !same && t < m {
+            for_mine.push((*theirs).clone());
+        }
+        if !same && m < t {
+            for_theirs.push((*mine).clone());
+        }
+        if let Some(mut e) = db.entry_mut(id) {
+            add_versions(&mut e, for_mine);
+        }
+        if let Some(mut e) = other.entry_mut(id) {
+            add_versions(&mut e, for_theirs);
+        }
+    }
+    let log = db.merge(&other).map_err(|e| anyhow!("merge failed: {e}"))?;
     Ok(log.events.len())
+}
+
+/// Add the versions an entry's history lacks, keeping it ordered newest first like KeePass does.
+fn add_versions(entry: &mut Entry, versions: Vec<Entry>) {
+    let mut all: Vec<Entry> = entry.history.iter().flat_map(|h| h.get_entries()).cloned().collect();
+    for v in versions {
+        if !all.iter().any(|h| h.times.last_modification == v.times.last_modification) {
+            all.push(v);
+        }
+    }
+    all.sort_by_key(|v| v.times.last_modification);
+    let mut history = History::default();
+    for v in all {
+        history.add_entry(v);
+    }
+    entry.history = Some(history);
 }
 
 /// Accept an `otpauth://` URI as is, or turn a bare base32 secret into a standard SHA1/6-digit/30s URI.
@@ -818,4 +944,70 @@ pub fn otp_uri(input: &str) -> Result<String> {
 pub fn sha256_hex(data: &[u8]) -> String {
     use sha2::Digest;
     hex::encode(sha2::Sha256::digest(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(db: &mut Database, uuid: &str, password: &str) {
+        let mut input = EntryInput {
+            uuid: Some(uuid.into()),
+            group: "Dev".into(),
+            title: "GitHub".into(),
+            password: password.into(),
+            ..Default::default()
+        };
+        input.username = "ovi".into();
+        save_entry(db, &input).unwrap();
+    }
+
+    fn passwords(db: &Database, uuid: &str) -> (String, Vec<String>) {
+        let e = find_entry(db, uuid).unwrap();
+        let old = entry_history(&e).into_iter().map(|v| v.password).collect();
+        (e.get(fields::PASSWORD).unwrap_or("").to_string(), old)
+    }
+
+    // Edit timestamps have second resolution; merging needs distinct ones.
+    fn tick() {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+    }
+
+    #[test]
+    fn merge_keeps_the_newest_edit_and_the_other_in_history() {
+        let creds = Credentials::password("test-pass");
+        let mut a = Database::new();
+        let input = EntryInput { group: "Dev".into(), title: "GitHub".into(), password: "one".into(), ..Default::default() };
+        let uuid = save_entry(&mut a, &input).unwrap().uuid().to_string();
+        let mut b = open_bytes(&save_bytes(&mut a, &creds).unwrap(), &creds).unwrap();
+
+        tick();
+        edit(&mut a, &uuid, "two-on-a");
+        tick();
+        edit(&mut b, &uuid, "three-on-b");
+
+        merge(&mut a, &b).unwrap();
+        let (now, old) = passwords(&a, &uuid);
+        assert_eq!(now, "three-on-b");
+        assert_eq!(old, ["two-on-a", "one"]);
+
+        merge(&mut b, &a).unwrap();
+        assert_eq!(passwords(&b, &uuid), passwords(&a, &uuid));
+    }
+
+    #[test]
+    fn restore_brings_back_a_version_and_keeps_the_current_one() {
+        let mut db = Database::new();
+        let input = EntryInput { group: "Dev".into(), title: "GitHub".into(), password: "one".into(), ..Default::default() };
+        let uuid = save_entry(&mut db, &input).unwrap().uuid().to_string();
+        tick();
+        edit(&mut db, &uuid, "two");
+        let first = entry_history(&find_entry(&db, &uuid).unwrap())[0].modified.clone().unwrap();
+        tick();
+
+        restore_version(&mut db, &uuid, &first).unwrap();
+        let (now, old) = passwords(&db, &uuid);
+        assert_eq!(now, "one");
+        assert_eq!(old, ["two", "one"]);
+    }
 }

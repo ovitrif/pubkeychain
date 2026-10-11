@@ -54,7 +54,8 @@ pub struct Outcome {
     pub sync: Option<String>,
 }
 
-async fn adopt_keypair(cfg: &Config, kp: &Keypair, invite: Option<&str>) -> Result<()> {
+/// Store the keypair and sign in, or sign up when the homeserver does not know it yet.
+pub(crate) async fn adopt_keypair(cfg: &Config, kp: &Keypair, invite: Option<&str>) -> Result<()> {
     identity::store_keypair(kp)?;
     // Probe the homeserver: an existing account signs in; a new one needs signup.
     match identity::session(cfg).await {
