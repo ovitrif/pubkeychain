@@ -26,7 +26,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { TotpRing, useTotp } from '@/components/Totp'
+import { TotpCode, useTotp } from '@/components/Totp'
 import { cn } from '@/lib/utils'
 import { api, copySecret, downloadBase64, external, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
 
@@ -151,10 +151,7 @@ export function EntryView({
               <div className="flex items-center gap-2">
                 {allowTotp ? (
                   totp ? (
-                    <>
-                      <span className="font-mono text-lg tracking-[0.2em] tabular-nums" data-testid="totp">{totp.code.replace(/(\d{3})(\d{3})/, '$1 $2')}</span>
-                      <TotpRing remaining={totp.remaining} period={totp.period} />
-                    </>
+                    <TotpCode code={totp.code} remaining={totp.remaining} period={totp.period} />
                   ) : <span className="text-muted-foreground text-sm">…</span>
                 ) : <span className="text-muted-foreground text-sm">disabled in settings</span>}
               </div>

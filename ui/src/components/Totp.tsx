@@ -29,30 +29,68 @@ export function useTotp(id: string | undefined, enabled: boolean) {
   return code
 }
 
-/** A countdown ring that drains over the code's period. */
-export function TotpRing({ remaining, period }: { remaining: number; period: number }) {
+/** Seconds left until `remaining` (as of when it arrived) runs out, updated every frame. */
+function useCountdown(remaining: number, code: string) {
   const [left, setLeft] = useState(remaining)
   useEffect(() => {
-    setLeft(remaining)
-    const t = setInterval(() => setLeft((l) => Math.max(l - 1, 0)), 1000)
-    return () => clearInterval(t)
-  }, [remaining])
+    const end = performance.now() + remaining * 1000
+    let raf = 0
+    const tick = () => {
+      setLeft(Math.max((end - performance.now()) / 1000, 0))
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+  }, [remaining, code])
+  return left
+}
+
+const WARN_SECS = 10
+
+/** lime, then amber, then red over the last `WARN_SECS` seconds. */
+function urgencyColor(left: number, base: string) {
+  const u = Math.min(Math.max(1 - left / WARN_SECS, 0), 1)
+  if (u === 0) return base
+  return u < 0.5
+    ? `color-mix(in oklch, oklch(0.83 0.17 75) ${u * 200}%, ${base})`
+    : `color-mix(in oklch, var(--destructive) ${(u - 0.5) * 200}%, oklch(0.83 0.17 75))`
+}
+
+/** A ring that drains smoothly over the code's period. */
+export function TotpRing({ left, period }: { left: number; period: number }) {
   const r = 8
   const c = 2 * Math.PI * r
   return (
-    <svg viewBox="0 0 20 20" className="size-5 -rotate-90" aria-label={`${left}s left`}>
+    <svg viewBox="0 0 20 20" className="size-5 -rotate-90" aria-label={`${Math.ceil(left)}s left`}>
       <circle cx="10" cy="10" r={r} fill="none" className="stroke-muted" strokeWidth="2.5" />
       <circle
         cx="10"
         cy="10"
         r={r}
         fill="none"
-        className={left <= 5 ? 'stroke-amber-400' : 'stroke-primary'}
+        stroke={urgencyColor(left, 'var(--primary)')}
         strokeWidth="2.5"
+        strokeLinecap="round"
         strokeDasharray={c}
         strokeDashoffset={c * (1 - left / period)}
-        style={{ transition: 'stroke-dashoffset 1s linear' }}
       />
     </svg>
+  )
+}
+
+/** The current code with its countdown; the digits turn amber, then red, as the code expires. */
+export function TotpCode({ code, remaining, period }: { code: string; remaining: number; period: number }) {
+  const left = useCountdown(remaining, code)
+  return (
+    <>
+      <span
+        className="font-mono text-lg tracking-[0.2em] tabular-nums"
+        style={{ color: urgencyColor(left, 'var(--foreground)') }}
+        data-testid="totp"
+      >
+        {code.replace(/(\d{3})(\d{3})/, '$1 $2')}
+      </span>
+      <TotpRing left={left} period={period} />
+    </>
   )
 }
