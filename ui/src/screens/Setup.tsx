@@ -154,7 +154,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
 
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="bg-card w-full max-w-xl rounded-2xl border shadow-xl">
+      <div className="bg-card surface glint w-full max-w-xl rounded-2xl border border-transparent shadow-2xl shadow-black/40">
         <div className="flex items-center justify-between border-b px-8 py-5">
           <Brand />
           {idx > 0 && (

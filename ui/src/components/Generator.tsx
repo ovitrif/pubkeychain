@@ -23,7 +23,7 @@ export function Generator({ onUse }: { onUse?: (pw: string) => void }) {
 
   return (
     <div className="space-y-4">
-      <div className="bg-muted flex items-center gap-2 rounded-lg p-3">
+      <div className="bg-muted surface flex items-center gap-2 rounded-lg p-3">
         <code className="flex-1 font-mono text-sm break-all" data-testid="generated">{value}</code>
         <Button variant="ghost" size="icon" onClick={regen} aria-label="Regenerate">
           <RefreshCwIcon />

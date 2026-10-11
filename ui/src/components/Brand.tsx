@@ -12,7 +12,7 @@ export function Brand() {
   return (
     <div className="flex items-center gap-2.5">
       <Logo />
-      <span className="font-semibold tracking-tight">Pubkeychain</span>
+      <span className="text-gradient font-semibold tracking-tight">Pubkeychain</span>
     </div>
   )
 }

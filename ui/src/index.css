@@ -117,12 +117,62 @@
     --sidebar-ring: oklch(0.556 0 0);
 }
 
+.dark {
+    --lime: oklch(0.93 0.22 124);
+    --teal: oklch(0.78 0.13 175);
+}
+
+/* Faint lime and teal light behind the whole app. */
+@utility app-glow {
+    background-image:
+        radial-gradient(70rem 36rem at -10% -20%, oklch(0.93 0.22 124 / 10%), transparent 60%),
+        radial-gradient(60rem 32rem at 110% 120%, oklch(0.78 0.13 175 / 8%), transparent 60%);
+    background-attachment: fixed;
+}
+
+/* A raised surface: a little light from the top. */
+@utility surface {
+    background-image: linear-gradient(180deg, oklch(1 0 0 / 4.5%), transparent 45%);
+}
+
+/* A 1px gradient border that catches the light at two corners. Use sparingly. */
+@utility glint {
+    position: relative;
+    isolation: isolate;
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        padding: 1px;
+        border-radius: inherit;
+        background: linear-gradient(135deg, oklch(0.93 0.22 124 / 55%), transparent 30%, transparent 70%, oklch(0.78 0.13 175 / 35%));
+        mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+        pointer-events: none;
+        z-index: -1;
+    }
+}
+
+/* A hairline that fades in from the sides, for header and section dividers. */
+@utility hairline-b {
+    border-bottom-color: transparent;
+    background-image: linear-gradient(90deg, transparent, oklch(0.93 0.22 124 / 22%) 30%, oklch(0.78 0.13 175 / 18%) 70%, transparent);
+    background-size: 100% 1px;
+    background-position: bottom;
+    background-repeat: no-repeat;
+}
+
+@utility text-gradient {
+    background-image: linear-gradient(90deg, var(--foreground) 30%, oklch(0.93 0.22 124));
+    background-clip: text;
+    color: transparent;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground app-glow;
     }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;

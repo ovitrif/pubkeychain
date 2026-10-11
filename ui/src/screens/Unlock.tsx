@@ -28,7 +28,7 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
 
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
-      <form onSubmit={submit} className="bg-card w-full max-w-sm space-y-6 rounded-2xl border p-8 shadow-xl">
+      <form onSubmit={submit} className="bg-card surface glint w-full max-w-sm space-y-6 rounded-2xl border border-transparent p-8 shadow-2xl shadow-black/40">
         <Brand />
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Unlock your vault</h1>

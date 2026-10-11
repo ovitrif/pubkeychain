@@ -45,7 +45,7 @@ function NavItem({ active, icon, label, count, depth = 0, onClick, testid }: {
     <button
       onClick={onClick}
       data-testid={testid}
-      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${active ? 'bg-linear-to-r from-primary/15 to-primary/0 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
       style={{ paddingLeft: `${0.625 + depth * 0.875}rem` }}
     >
       {icon}
@@ -273,7 +273,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     <div className="flex h-screen flex-col">
       <header
         data-tauri-drag-region={overlayTitleBar || undefined}
-        className={cn('flex items-center border-b py-2.5', mini ? 'gap-2 px-3' : 'gap-4 px-4', overlayTitleBar && (mini ? 'pl-20' : 'pl-22'), overlayTitleBar && 'select-none')}
+        className={cn('hairline-b flex items-center border-b py-2.5', mini ? 'gap-2 px-3' : 'gap-4 px-4', overlayTitleBar && (mini ? 'pl-20' : 'pl-22'), overlayTitleBar && 'select-none')}
       >
         {mini ? <Logo className="size-6 shrink-0" /> : <Brand />}
         <div className="relative mx-auto w-full max-w-md">
@@ -385,9 +385,9 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                       if (mini) setExpanded(selected !== e.uuid || !expanded)
                       setSelected(e.uuid)
                     }}
-                    className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${selected === e.uuid ? 'bg-accent' : 'hover:bg-accent/50'}`}
+                    className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${selected === e.uuid ? 'glint bg-linear-to-r from-primary/10 via-accent/60 to-accent/40' : 'hover:bg-accent/50'}`}
                   >
-                    <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold uppercase">
+                    <div className="from-primary/25 to-[oklch(0.78_0.13_175/12%)] text-primary flex size-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-sm font-semibold uppercase">
                       {e.title.slice(0, 1) || '?'}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -400,7 +400,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                     <ChevronRightIcon className={cn('text-muted-foreground size-4 transition-transform', mini && selected === e.uuid && expanded ? 'rotate-90' : 'opacity-0 group-hover:opacity-100')} />
                   </button>
                   {mini && expanded && selected === e.uuid && detail?.uuid === e.uuid && (
-                    <div className="my-1 overflow-hidden rounded-xl border" data-testid="inline-detail">{entryView(detail)}</div>
+                    <div className="surface my-1 overflow-hidden rounded-xl border" data-testid="inline-detail">{entryView(detail)}</div>
                   )}
                   </div>
                 ))}

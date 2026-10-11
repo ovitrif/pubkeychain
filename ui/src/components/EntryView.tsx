@@ -125,7 +125,7 @@ export function EntryView({
 
   return (
     <div className={cn('@container flex flex-col', !inline && 'h-full')} data-testid="entry-view">
-      <div className={cn('flex items-start justify-between gap-4 border-b px-4 @lg:px-6', inline ? 'py-3' : 'py-5')}>
+      <div className={cn('hairline-b flex items-start justify-between gap-4 border-b bg-linear-to-b from-primary/[0.06] to-transparent px-4 @lg:px-6', inline ? 'py-3' : 'py-5')}>
         <div className="min-w-0">
           <p className="text-muted-foreground truncate text-xs">{entry.group || 'Root'}</p>
           <h2 className="truncate text-xl font-semibold" data-testid="entry-title">{entry.title}</h2>
@@ -198,7 +198,7 @@ export function EntryView({
           ))}
         </div>
 
-        <div className="space-y-3 rounded-xl border p-4">
+        <div className="glint surface space-y-3 rounded-xl border border-transparent p-4">
           <h3 className="flex items-center gap-2 text-sm font-medium"><BotIcon className="text-primary size-4" />Agent access</h3>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">commands: {entry.policy.cmds?.join(', ') ?? 'any'}</Badge>
