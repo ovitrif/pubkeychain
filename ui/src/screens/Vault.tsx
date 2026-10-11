@@ -219,6 +219,9 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
       e.preventDefault()
       const next = visible[Math.min(visible.length - 1, Math.max(0, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))]
       if (next) setSelected(next.uuid)
+    } else if (mini && selected && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !(inSearch && query)) {
+      e.preventDefault()
+      setExpanded(e.key === 'ArrowRight')
     } else if (e.key === 'Enter' && selected) {
       e.preventDefault()
       if (mini) setExpanded((x) => !x)
@@ -407,7 +410,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
               </div>
               {visible.length > 0 && (
                 <p className="text-muted-foreground truncate border-t px-4 py-1.5 text-[11px]" data-testid="key-hints">
-                  ↑↓ move · {mini ? '⏎ open · ' : ''}{mod}C password · {mod}B username · {mod}T code
+                  ↑↓ move · {mini ? '←→ close/open · ' : ''}{mod}C password · {mod}B username · {mod}T code
                 </p>
               )}
             </section>

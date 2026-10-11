@@ -83,4 +83,8 @@ test('mini mode: QR screenshot drop, keyboard search, inline detail, copy shortc
   await page.getByLabel('Search').blur()
   await page.keyboard.press('Escape')
   await expect(inline).toBeHidden()
+  await page.keyboard.press('ArrowRight')
+  await expect(inline).toBeVisible()
+  await page.keyboard.press('ArrowLeft')
+  await expect(inline).toBeHidden()
 })
