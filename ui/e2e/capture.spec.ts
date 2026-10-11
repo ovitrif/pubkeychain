@@ -14,7 +14,12 @@ const DEMO_PASSWORD = 'Desk-Test-Passphrase-42'
 const FPS = 30
 
 test.skip(!process.env.PKC_CAPTURE, 'footage capture runs only with PKC_CAPTURE=1')
-test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+// Window sizes match the desktop app: compact setup, the main window, the tray's mini window.
+const SETUP = { width: 680, height: 800 }
+const MAIN = { width: 1280, height: 820 }
+const MINI = { width: 420, height: 780 }
+
+test.use({ viewport: SETUP, deviceScaleFactor: 2 })
 test.setTimeout(10 * 60_000)
 
 /** A drawn cursor with click ripples and a key-press badge: CDP screencasts show neither. */
@@ -124,8 +129,10 @@ test('capture footage', async ({ page, pkc, browser }) => {
   fs.mkdirSync(OUT, { recursive: true })
   await page.addInitScript(OVERLAY)
   const rec = new Recorder(page)
-  await page.goto(pkc.url)
-  await page.mouse.move(720, 520)
+  const url = new URL(pkc.url)
+  url.searchParams.set('chrome', 'desktop')
+  await page.goto(url.href)
+  await page.mouse.move(340, 520)
 
   // 1. Setup offers Pubky Ring first, its QR already open.
   await rec.start('01-ring')
@@ -140,7 +147,7 @@ test('capture footage', async ({ page, pkc, browser }) => {
 
   // 2. Bring an existing KeePass vault.
   await page.reload()
-  await page.mouse.move(720, 520)
+  await page.mouse.move(340, 520)
   await rec.start('02-import')
   await hold(page, 500)
   await click(page, page.getByRole('button', { name: 'Get started' }))
@@ -157,8 +164,10 @@ test('capture footage', async ({ page, pkc, browser }) => {
   await expect(page.getByRole('heading', { name: "You're set" })).toBeVisible({ timeout: 60_000 })
   await hold(page, 1200)
   await click(page, page.getByText('I wrote it down'))
-  await click(page, page.getByRole('button', { name: 'Open my vault' }), 1400)
+  await click(page, page.getByRole('button', { name: 'Open my vault' }), 100)
   await rec.stop('02-import')
+  await page.setViewportSize(MAIN)
+  await hold(page, 800)
 
   // 3. Website icons for every entry.
   await rec.start('03-icons')
@@ -169,14 +178,14 @@ test('capture footage', async ({ page, pkc, browser }) => {
   await rec.stop('03-icons')
 
   // 4. Keyboard first: search, move, copy.
-  await page.mouse.move(1300, 860)
+  await page.mouse.move(1180, 780)
   await rec.start('04-keyboard')
   await key(page, '/', '/')
   await page.keyboard.type('git', { delay: 140 })
   await hold(page, 700)
   await key(page, 'ArrowDown', '↓')
   await key(page, 'ArrowUp', '↑', 900)
-  await page.locator('body').click({ position: { x: 1300, y: 880 } })
+  await page.locator('body').click({ position: { x: 1260, y: 806 } })
   await key(page, 'ControlOrMeta+c', '⌘C  copy password', 1300)
   await key(page, 'ControlOrMeta+b', '⌘B  copy username', 1300)
   await key(page, 'ControlOrMeta+t', '⌘T  copy code', 1500)
@@ -252,8 +261,8 @@ test('capture footage', async ({ page, pkc, browser }) => {
   await rec.stop('07-agents')
 
   // 8. Mini mode.
-  await page.setViewportSize({ width: 420, height: 800 })
-  await page.mouse.move(400, 780)
+  await page.setViewportSize(MINI)
+  await page.mouse.move(400, 760)
   await page.evaluate(() => (window as unknown as { __pkcCursor: (s: boolean) => void }).__pkcCursor(false))
   await click(page, page.getByTestId('view-picker').first(), 200).catch(() => {})
   await page.keyboard.press('Escape')
@@ -262,7 +271,7 @@ test('capture footage', async ({ page, pkc, browser }) => {
   await key(page, '/', '/', 300)
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.press('Backspace')
-  await page.locator('body').click({ position: { x: 410, y: 790 } })
+  await page.locator('body').click({ position: { x: 410, y: 770 } })
   await key(page, 'ArrowDown', '↓')
   await key(page, 'ArrowDown', '↓')
   await key(page, 'ArrowRight', '→  open', 2200)
@@ -274,7 +283,7 @@ test('capture footage', async ({ page, pkc, browser }) => {
   // 9. The tray's standalone generator.
   const gen = await browser.newPage({ viewport: { width: 380, height: 250 }, deviceScaleFactor: 2, colorScheme: 'dark' })
   await gen.addInitScript(OVERLAY)
-  await gen.goto(pkc.url)
+  await gen.goto(url.href)
   await gen.evaluate(() => {
     location.hash = 'generator'
     location.reload()

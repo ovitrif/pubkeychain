@@ -28,7 +28,7 @@ import { EntryView } from '@/components/EntryView'
 import { EntryIcon } from '@/components/EntryIcon'
 import { Generator } from '@/components/Generator'
 import { SettingsPanel } from '@/components/SettingsPanel'
-import { api, copySecret, overlayTitleBar, shell, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
+import { api, copySecret, desktopLayout, overlayTitleBar, shell, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
 import { toggleMini } from '@/lib/window'
 import { cn } from '@/lib/utils'
 
@@ -426,7 +426,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
               </div>
               {visible.length > 0 && (
                 <p className="text-muted-foreground truncate border-t px-4 py-1.5 text-[11px]" data-testid="key-hints">
-                  ↑↓ move · {mini ? '←→ close/open · ' : ''}{shell === 'desktop' ? `F ${mini ? 'full' : 'mini'} · ` : ''}{mod}C password · {mod}B username · {mod}T code
+                  ↑↓ move · {mini ? '←→ close/open · ' : ''}{desktopLayout ? `F ${mini ? 'full' : 'mini'} · ` : ''}{mod}C password · {mod}B username · {mod}T code
                 </p>
               )}
             </section>

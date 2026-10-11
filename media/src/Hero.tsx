@@ -1,6 +1,6 @@
 import React from 'react'
 import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame } from 'remotion'
-import { easeInOut } from './kit'
+import { Lights, easeInOut } from './kit'
 
 export const HERO_FPS = 60
 const HOLD = 2.4 * HERO_FPS
@@ -12,6 +12,8 @@ export const HERO_H = 1040
 
 const WIN_W = 728
 const SRC_W = 824
+/** The stills are 412 pt wide mini windows. */
+const K = WIN_W / 412
 const CROP_H = 1060
 const WIN_H = Math.round((CROP_H * WIN_W) / SRC_W)
 
@@ -43,6 +45,7 @@ export const Hero: React.FC = () => {
             </div>
           ))}
         </div>
+        <Lights k={K} cy={25.25} />
         <div style={{ position: 'absolute', inset: 0, borderRadius: 30, boxShadow: 'inset 0 1.5px 0 rgba(255,255,255,0.08)', pointerEvents: 'none' }} />
       </div>
     </AbsoluteFill>

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "audio": "uv run audio.py",
     "studio": "remotion studio",
     "launch": "remotion render Launch out/pubkeychain-launch.mp4",
     "walkthrough": "remotion render Walkthrough out/pubkeychain-walkthrough.mp4",

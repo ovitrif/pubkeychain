@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Loader2Icon } from 'lucide-react'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { api, overlayTitleBar, shell, type AppState } from '@/lib/api'
+import { api, desktopLayout, overlayTitleBar, type AppState } from '@/lib/api'
 import { Setup } from '@/screens/Setup'
 import { Unlock } from '@/screens/Unlock'
 import { Vault } from '@/screens/Vault'
@@ -66,7 +66,7 @@ export default function App() {
       {overlayTitleBar && !(state?.configured && state.unlocked && !settingUp) && (
         <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-50 h-10" />
       )}
-      {shell === 'desktop' && (screen === 'setup' || screen === 'unlock') ? (
+      {desktopLayout && (screen === 'setup' || screen === 'unlock') ? (
         // The compact window is the card: macOS rounds desktop windows by about 17 px.
         <div className="bg-background app-glow glint fixed inset-0 overflow-y-auto rounded-[17px]">{body}</div>
       ) : (

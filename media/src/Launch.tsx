@@ -1,7 +1,9 @@
 import React from 'react'
 import { AbsoluteFill, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion'
 import { AppWindow, Backdrop, Chip, Clip, Glint, Key, Kicker, Logo, Scramble, Words, ease, fade } from './kit'
+import { type Cue, type Hit, Music, Sfx, Voice, checkCues } from './sound'
 import { c, mono, sans } from './theme'
+import timing from './timing.json'
 
 const Center: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => (
   <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', ...style }}>{children}</AbsoluteFill>
@@ -104,7 +106,7 @@ const Never: React.FC = () => {
 const FLASHES: { src: string; from: number; keys: Key[] }[] = [
   { src: '05-entry', from: 9, keys: [[9, 2.6, 0.62, 0.17]] },
   { src: '03-icons', from: 25, keys: [[25, 2.4, 0.24, 0.35]] },
-  { src: '01-ring', from: 9, keys: [[9, 2.4, 0.5, 0.52]] },
+  { src: '01-ring', from: 9, keys: [[9, 1.5, 0.5, 0.55]] },
 ]
 
 const Tease: React.FC = () => {
@@ -173,13 +175,13 @@ type Beat = {
 }
 
 const BEATS: Beat[] = [
-  { n: '01', kicker: 'KeePass inside', title: 'Bring your .kdbx', body: 'The standard KeePass format. Open the same file in KeePassXC any day.', src: '02-import', from: 12, rate: 2, keys: [[12, 1.85, 0.5, 0.42]] },
-  { n: '02', kicker: 'Pubky sync', title: 'Synced to your homeserver', body: 'Sign in with Pubky Ring. The vault is encrypted before it leaves.', src: '01-ring', from: 6, rate: 1.3, keys: [[6, 1.7, 0.5, 0.36], [10, 2.1, 0.5, 0.48]] },
+  { n: '01', kicker: 'KeePass inside', title: 'Bring your .kdbx', body: 'The standard KeePass format. Open the same file in KeePassXC any day.', src: '02-import', from: 11.2, rate: 1.6, size: [680, 800] },
+  { n: '02', kicker: 'Pubky sync', title: 'Synced to your homeserver', body: 'Sign in with Pubky Ring. The vault is encrypted before it leaves.', src: '01-ring', from: 6, rate: 1.3, size: [680, 800] },
   { n: '03', kicker: 'Agent-safe', title: 'Agents use secrets, never see them', body: 'pkc run injects them and redacts the output. Every use lands in the log.', src: '07-agents', from: 2, rate: 1.4, keys: [[2, 1.2, 0.4, 0.3], [6.5, 1.75, 0.45, 0.62]] },
   { n: '04', kicker: 'One-time codes', title: '2FA from a screenshot', body: 'Drop a rough QR grab. It finds the code and fills the entry.', src: '06-new-entry', from: 1.5, rate: 1.25, keys: [[1.5, 1.3, 0.6, 0.3], [5, 1.45, 0.6, 0.26]] },
   { n: '05', kicker: 'Icons', title: 'Every entry gets its icon', body: 'Fetched from the website, or picked from a gallery.', src: '03-icons', from: 24.05, rate: 0.8, keys: [[24.05, 2, 0.3, 0.3], [26.4, 1.7, 0.3, 0.45]] },
-  { n: '06', kicker: 'Keyboard-first', title: 'Search. Arrow. Copy.', body: 'A mini mode that fits beside anything, driven from the keyboard.', src: '08-mini', from: 0.6, rate: 1.35, size: [420, 800] },
-  { n: '07', kicker: 'Menu bar', title: 'A generator in your tray', body: 'Strong passwords, one click away, without opening the vault.', src: '09-generator', from: 0.6, rate: 1.7, size: [380, 250] },
+  { n: '06', kicker: 'Keyboard-first', title: 'Search. Arrow. Copy.', body: 'A mini mode that fits beside anything, driven from the keyboard.', src: '08-mini', from: 0.6, rate: 1.35, size: [420, 780] },
+  { n: '07', kicker: 'Menu bar', title: 'A generator in your menu bar', body: 'Strong passwords, one click away, without opening the vault.', src: '09-generator', from: 0.6, rate: 1.7, size: [380, 250] },
 ]
 
 export const BEAT = 96
@@ -189,7 +191,7 @@ const Feature: React.FC<{ beat: Beat; flip: boolean }> = ({ beat, flip }) => {
   const { fps } = useVideoConfig()
   const enter = spring({ frame: f, fps, config: { damping: 22, mass: 0.9 } })
   const leave = fade(f, BEAT - 12, BEAT)
-  const [sw, sh] = beat.size ?? [1440, 900]
+  const [sw, sh] = beat.size ?? [1280, 820]
   const portrait = sh > sw
   const tall = portrait ? 780 : 0
   const w = portrait ? (tall * sw) / sh : sh < 300 ? 860 : 1040
@@ -228,8 +230,8 @@ const Feature: React.FC<{ beat: Beat; flip: boolean }> = ({ beat, flip }) => {
             opacity: Math.min(1, enter * 1.4),
           }}
         >
-          <AppWindow width={w} height={h} bar={!portrait && sh > 300}>
-            <Clip src={beat.src} from={beat.from} rate={beat.rate} keys={beat.keys} width={w} height={h} />
+          <AppWindow width={w} height={h} radius={(17 * w) / sw}>
+            <Clip src={beat.src} from={beat.from} rate={beat.rate} keys={beat.keys} width={w} height={h} source={[sw, sh]} />
             <div
               style={{
                 position: 'absolute',
@@ -262,16 +264,42 @@ const Outro: React.FC = () => {
         <Chip hot>github.com/ovitrif/pubkeychain</Chip>
       </div>
       <div style={{ opacity: fade(f, 52, 68), fontFamily: mono, fontSize: 26, color: c.dim, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
-        Desktop app · CLI · MCP for agents
+        Desktop app · CLI for agents · optional MCP
       </div>
     </Center>
   )
 }
 
-const SCENES = { need: 96, flurry: 92, never: 118, tease: 51, punch: 190 }
-const FEATURES_AT = Object.values(SCENES).reduce((a, b) => a + b, 0)
-const OUTRO = 150
-export const LAUNCH_FRAMES = FEATURES_AT + BEATS.length * BEAT + OUTRO
+const { need, flurry, never, tease, punch, outro: OUTRO } = timing.launch
+const SCENES = { need, flurry, never, tease, punch }
+const AT = { flurry: need, never: need + flurry, tease: need + flurry + never, punch: need + flurry + never + tease }
+const FEATURES_AT = AT.punch + punch
+const OUTRO_AT = FEATURES_AT + BEATS.length * BEAT
+export const LAUNCH_FRAMES = OUTRO_AT + OUTRO
+
+const CUES: Cue[] = checkCues(
+  [
+    { id: 'launch-need', at: 8 },
+    { id: 'launch-flurry', at: AT.flurry + 4 },
+    { id: 'launch-never', at: AT.never + 6 },
+    { id: 'launch-meets', at: AT.punch + 6 },
+    { id: 'launch-brand', at: AT.punch + 82 },
+    ...BEATS.map((b, i) => ({ id: `launch-${b.n}`, at: FEATURES_AT + i * BEAT + 8 })),
+    { id: 'launch-outro', at: OUTRO_AT + 12 },
+  ],
+  LAUNCH_FRAMES,
+)
+
+const HITS: Hit[] = [
+  ...SECRETS.map((_, i) => ({ name: 'tick' as const, at: AT.flurry + 6 + i * 4, volume: 0.22 })),
+  { name: 'whoosh', at: AT.never + 54, volume: 0.35 },
+  { name: 'tick', at: AT.never + 70, volume: 0.4 },
+  ...FLASHES.map((_, i) => ({ name: 'hit' as const, at: AT.tease + i * 17, volume: 0.55 })),
+  { name: 'impact', at: AT.punch + 12, volume: 0.8 },
+  { name: 'shimmer', at: AT.punch + 104, volume: 0.45 },
+  ...BEATS.map((_, i) => ({ name: 'whoosh' as const, at: FEATURES_AT + i * BEAT - 6, volume: 0.45 })),
+  { name: 'shimmer', at: OUTRO_AT + 20, volume: 0.45 },
+]
 
 export const Launch: React.FC = () => {
   let at = 0
@@ -294,6 +322,9 @@ export const Launch: React.FC = () => {
       {seq(SCENES.punch, <Punchline />)}
       {BEATS.map((b, i) => seq(BEAT, <Feature beat={b} flip={i % 2 === 1} />))}
       {seq(OUTRO, <Outro />)}
+      <Music src="audio/launch-music.wav" cues={CUES} base={0.75} under={0.32} total={LAUNCH_FRAMES} fadeOut={20} />
+      <Sfx hits={HITS} />
+      <Voice cues={CUES} />
     </AbsoluteFill>
   )
 }

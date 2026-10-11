@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Brand, shortPubky } from '@/components/Brand'
-import { api, shell, type AppState } from '@/lib/api'
+import { api, desktopLayout, type AppState } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () => void }) {
@@ -28,10 +28,10 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
   }
 
   return (
-    <div className={cn('flex min-h-screen items-center justify-center', shell === 'desktop' ? 'pt-6' : 'p-6')}>
+    <div className={cn('flex min-h-screen items-center justify-center', desktopLayout ? 'pt-6' : 'p-6')}>
       <form
         onSubmit={submit}
-        className={cn('w-full max-w-sm space-y-6 p-8', shell !== 'desktop' && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}
+        className={cn('w-full max-w-sm space-y-6 p-8', !desktopLayout && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}
       >
         <Brand />
         <div className="space-y-1">

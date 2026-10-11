@@ -74,7 +74,7 @@ function webToken(): string {
   const fromHash = new URLSearchParams(window.location.hash.slice(1)).get('token')
   if (fromHash) {
     sessionStorage.setItem('pkc-token', fromHash)
-    history.replaceState(null, '', window.location.pathname)
+    history.replaceState(null, '', window.location.pathname + window.location.search)
     return fromHash
   }
   return sessionStorage.getItem('pkc-token') ?? ''
@@ -106,8 +106,12 @@ export async function call<T = unknown>(method: string, params: unknown = {}): P
 }
 
 export const shell: AppState['shell'] = isTauri ? 'desktop' : 'web'
+/** `?chrome=desktop` lays the web UI out like the macOS app, for recording the videos in a browser. */
+const desktopChrome = new URLSearchParams(location.search).get('chrome') === 'desktop'
+/** Whether to lay out like the desktop app: compact setup and unlock windows that are the card. */
+export const desktopLayout = shell === 'desktop' || desktopChrome
 /** The desktop window on macOS has no title bar; the page draws under the window buttons. */
-export const overlayTitleBar = isTauri && navigator.userAgent.includes('Mac')
+export const overlayTitleBar = (isTauri && navigator.userAgent.includes('Mac')) || desktopChrome
 
 export const api = {
   state: async () => ({ ...(await call<Omit<AppState, 'shell'>>('state')), shell }),

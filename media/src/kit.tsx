@@ -249,10 +249,21 @@ type ClipProps = {
   keys?: Key[]
   width: number
   height: number
+  /** Recorded size in CSS px; with it, macOS window buttons are drawn where the app has them. */
+  source?: [number, number]
 }
 
+/** The app's window buttons: 12 pt circles, 20 pt from the left, centred on the top bar (y in pt). */
+export const Lights: React.FC<{ k: number; cy: number }> = ({ k, cy }) => (
+  <div style={{ position: 'absolute', left: 20 * k, top: (cy - 6) * k, display: 'flex', gap: 8 * k }}>
+    {['#ff5f57', '#febc2e', '#28c840'].map((col) => (
+      <div key={col} style={{ width: 12 * k, height: 12 * k, borderRadius: '50%', background: col, boxShadow: `inset 0 0 0 ${0.5 * k}px rgba(0,0,0,0.25)` }} />
+    ))}
+  </div>
+)
+
 /** A recorded clip, played from `from` seconds at `rate`, with an eased camera over `keys`. */
-export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, height }) => {
+export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, height, source }) => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const t = from + (f / fps) * rate
@@ -279,25 +290,19 @@ export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, he
           muted
           style={{ width, height, objectFit: 'cover' }}
         />
+        {source && <Lights k={width / source[0]} cy={src === '09-generator' ? 24 : 25.25} />}
       </div>
     </div>
   )
 }
 
-/** A desktop window: hairline border, top glint, deep shadow, traffic lights. */
-export const AppWindow: React.FC<{ width: number; height: number; children: React.ReactNode; bar?: boolean; radius?: number }> = ({
-  width,
-  height,
-  children,
-  bar = true,
-  radius = 16,
-}) => {
-  const barH = bar ? 30 : 0
+/** A frameless desktop window like the app's: the page runs under the window buttons; macOS rounds it by 17 pt. */
+export const AppWindow: React.FC<{ width: number; height: number; children: React.ReactNode; radius: number }> = ({ width, height, children, radius }) => {
   return (
     <div
       style={{
         width,
-        height: height + barH,
+        height,
         borderRadius: radius,
         overflow: 'hidden',
         position: 'relative',
@@ -305,23 +310,6 @@ export const AppWindow: React.FC<{ width: number; height: number; children: Reac
         boxShadow: '0 50px 120px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.10), 0 0 80px rgba(200,255,0,0.06)',
       }}
     >
-      {bar && (
-        <div
-          style={{
-            height: barH,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            paddingLeft: 14,
-            background: 'linear-gradient(180deg, #16181a, #0f1011)',
-            borderBottom: `1px solid ${c.line}`,
-          }}
-        >
-          {['#ff5f57', '#febc2e', '#28c840'].map((col) => (
-            <div key={col} style={{ width: 12, height: 12, borderRadius: 6, background: col, opacity: 0.9 }} />
-          ))}
-        </div>
-      )}
       {children}
       <div
         style={{

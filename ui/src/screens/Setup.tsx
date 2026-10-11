@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Brand, StrengthBar } from '@/components/Brand'
-import { api, external, fileToBase64, shell } from '@/lib/api'
+import { api, desktopLayout, external, fileToBase64 } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working' | 'done'
@@ -154,8 +154,8 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
   }
 
   return (
-    <div className={cn('flex min-h-screen items-center justify-center', shell === 'desktop' ? 'pt-6' : 'p-6')}>
-      <div className={cn('w-full max-w-xl', shell !== 'desktop' && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}>
+    <div className={cn('flex min-h-screen items-center justify-center', desktopLayout ? 'pt-6' : 'p-6')}>
+      <div className={cn('w-full max-w-xl', !desktopLayout && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}>
         <div className="flex items-center justify-between border-b px-8 py-5">
           <Brand />
           {idx > 0 && (

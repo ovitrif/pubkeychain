@@ -192,11 +192,12 @@ cargo build && pnpm -C ui e2e                # Playwright against pkc web (PKC_S
 PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" pnpm -C ui e2e e2e/staging.spec.ts
 ```
 
-The launch video, the walkthrough and the README animation are a [Remotion](https://remotion.dev) project in `media/`, cut from footage the app records of itself:
+The launch video, the walkthrough and the README animation are a [Remotion](https://remotion.dev) project in `media/`, cut from footage the app records of itself in its desktop layout (`?chrome=desktop`). Narration comes from [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (model files in `~/.cache/kokoro`), using the lines in `media/src/narration.json`; music and sound effects are synthesised by `media/audio.py`:
 
 ```sh
 cargo build && PKC_CAPTURE=1 pnpm -C ui exec playwright test capture --workers 1   # footage into media/public/footage
 pnpm -C media install
+pnpm -C media audio                                                                # narration, music, sound into media/public/audio
 pnpm -C media studio                                                               # edit with live preview
 pnpm -C media launch && pnpm -C media walkthrough                                  # renders into media/out
 pnpm -C media hero                                                                 # assets/hero.webp
