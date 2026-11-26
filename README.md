@@ -33,7 +33,7 @@ Homeservers: `--homeserver production` (default), `staging`, `testnet` or a raw 
 
 ## Web and desktop app
 
-The same app runs in a browser tab and as a desktop app. It covers setup (new identity, recovery phrase, Pubky Ring QR, KeePass import), browsing and search, entries with copy, reveal, live TOTP, custom fields and attachments, agent policies, the password generator, sync, settings, and the agent audit log with CLI and MCP snippets.
+The same app runs in a browser tab and as a desktop app. It covers setup (new identity, recovery phrase, Pubky Ring QR, KeePass import), browsing and search, entries with copy (30 s hash-checked clipboard auto-clear), reveal, live TOTP, custom fields and attachments, edit history diff and restore, Trash (restore and permanent delete), agent policies, the password generator, sync, offline-to-homeserver Connect, Change Master Password, settings, and the agent audit log with CLI and MCP snippets.
 
 ```sh
 pkc web                 # opens http://127.0.0.1:<port>/#token=… in your browser
@@ -54,7 +54,7 @@ docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb and
 
 Builds are unsigned. On macOS, the first launch needs right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Pubkeychain.app` for a copied build.
 
-Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. Click the menu bar icon for the vault in mini mode; right-click it for Open, Generate password, Lock vault (or Unlock when locked) and Quit. On a Mac with Touch ID, tick "Unlock with Touch ID next time" when you unlock (or turn it on in Settings, off by default); the master password always works too. Because unsigned macOS builds cannot use Keychain access-control entitlements, Touch ID is enforced by the app before reading the macOS Keychain item (it is disabled under the file secret backend). Quitting locks the vault and stops the agents the app serves; for agents that must stay on, run `pkc unlock --ttl never` instead (see [Headless bots](#headless-bots-linux-server-grok-bot-ci)). Press `F` to switch between mini and full size. Settings (`⌘,`, or `Ctrl+,` on Windows and Linux) has Appearance: Auto follows the system light or dark mode, or pick Light or Dark. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
+Unlocking in the app serves agents for as long as it stays unlocked. Closing the window keeps it in the menu bar, and agents keep working. Click the menu bar icon for the vault in mini mode; right-click it for Open, Generate password, Lock vault (or Unlock when locked) and Quit. On a Mac with Touch ID, tick "Unlock with Touch ID next time" when you unlock (or turn it on in Settings, off by default); the master password always works too. Because unsigned macOS builds cannot use Keychain access-control entitlements, Touch ID is enforced by the app before reading the macOS Keychain item (it is disabled under the file secret backend). Quitting locks the vault and stops the agents the app serves; for agents that must stay on, run `pkc unlock --ttl never` instead (see [Headless bots](#headless-bots-linux-server-ci-always-on-agents)). Press `F` to switch between mini and full size. Settings (`⌘,`, or `Ctrl+,` on Windows and Linux) has Appearance: Auto follows the system light or dark mode, or pick Light or Dark. To run the app against a separate profile, pass `--pkc-home=DIR` (and `--secret-backend=file`).
 
 ## Everyday use
 
@@ -68,6 +68,7 @@ pkc ls; pkc show Dev/GitHub               # metadata only
 pkc get Dev/GitHub --reveal               # prints the secret after asking for the master password
 pkc sync                                  # automatic after each change; this forces it
 pkc passwd                                # change the master password
+pkc vault new work; pkc vault list        # multiple vaults under one identity (`work:Group/Title`)
 pkc lock
 ```
 
@@ -134,7 +135,7 @@ await page.fill('#email', process.env.USER);
 await page.fill('#password', process.env.PASS);
 ```
 
-### Headless bots (Linux server, Grok bot, CI)
+### Headless bots (Linux server, CI, always-on agents)
 
 ```sh
 pkc init --phrase-stdin --password-file /etc/pkc/pass < /etc/pkc/phrase   # once
@@ -171,7 +172,7 @@ An entry with a URL and no `pkc.hosts` only goes to its URL's host via `pkc http
 - The vault is encrypted at rest (KDBX 4, AES-256 or ChaCha20, Argon2id at 64 MiB). The homeserver stores only ciphertext, in `/priv`, which needs your session to read. Stored recovery phrases are sealed in KDBX 4 under your master password too, so they are never kept in plaintext on disk.
 - The agent daemon listens on a Unix socket in `~/.config/pkc` (mode 0600) and rejects connections from other users. It holds the decrypted vault in memory until it is locked or the TTL expires.
 - Brokered `pkc run` and `pkc http` execute inside the daemon: raw secret values never cross `agent.sock` to the calling process, child commands run with a minimal cleared environment, system directories first in `PATH`, and a blocklist on loader/hook/proxy/CA env vars (`PATH`, `DYLD_*`, `LD_*`, `GIT_*`, `HTTPS_PROXY`, `SSL_CERT_FILE`, `NODE_OPTIONS`, etc.), `pkc http` disables HTTP redirects so secrets cannot be bounced to another host, and `pkc_create` only creates new entries without policy overrides. Changing `pkc.*` policy fields, an existing entry's URL, or existing secrets requires the master password. `pkc run` buffers piped stdio (non-interactive).
-- **Same-user trust boundary.** Running an agent under the same OS user account means it shares `HOME` dotfiles (`~/.gitconfig`, `~/.config/gh/config.yml`), user-writable tool directories (such as `/opt/homebrew/bin` on macOS), and same-user process inspection; programs with built-in config/exec flags (such as `git -c`) also execute arbitrary commands. `--cmds` and redaction are guardrails against accidental leaks, not an OS sandbox—isolate untrusted agents under a separate OS user when strict confinement is required.
+- **Same-user trust boundary.** Running an agent under the same OS user account means it shares `HOME` dotfiles (`~/.gitconfig`, `~/.config/gh/config.yml`), user-writable tool directories (such as `/opt/homebrew/bin` on macOS), and same-user process inspection; programs with built-in config/exec flags (such as `git -c`) also execute arbitrary commands. `--cmds` and redaction are guardrails against accidental leaks, not an OS sandbox; isolate untrusted agents under a separate OS user when strict confinement is required.
 - **Redaction is a guardrail, not a sandbox.** An agent that can run arbitrary programs as your user can transform a secret before printing it (for example, `pkc run -e X=… -- sh -c 'echo $X | rev'`). Bind valuable secrets to specific programs (`--cmds`) or hosts (`--hosts`). Don't add `sh`, `bash`, `python` or `node` to `pkc.cmds` for secrets an agent shouldn't be able to exfiltrate.
 - `pkc get` asks for the master password, which agents don't have. The same applies to `--remember`: it lets a machine unlock itself, so use it only on machines you trust.
 - A Pubky Ring login gives the machine a session scoped to `/priv/pubkeychain/`, not your identity key.
@@ -179,7 +180,7 @@ An entry with a URL and no `pkc.hosts` only goes to its URL's host via `pkc http
 ## Development
 
 ```sh
-cargo test                                   # unit + KDBX fixture tests
+cargo test                                   # unit, KDBX fixture, and security regression tests
 tests/interop.sh                             # KeePassXC round-trips in Docker
 docker run -d --name pkc-postgres -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:17
 TEST_PUBKY_CONNECTION_STRING=postgres://postgres:postgres@localhost:55432/postgres \

@@ -18,7 +18,7 @@ SEEDED_BEFORE = datetime(2026, 10, 1, tzinfo=timezone.utc)
 # Oldest first; each version lists the fields that differed from the entry as it is now.
 PAST = {
     "Work/Dev/GitHub": [
-        ("2025-11-03 09:12", {"username": "ovi-trif", "password": "gh-Tr4il-0ld-pass", "notes": ""}),
+        ("2025-11-03 09:12", {"username": "alex-dev", "password": "gh-Tr4il-0ld-pass", "notes": ""}),
         ("2026-02-14 18:40", {"password": "gh-Tr4il-0ld-pass", "notes": ""}),
         ("2026-06-20 11:05", {"password": "Wn7q-Lp2x-Hs9v", "notes": ""}),
     ],
@@ -28,7 +28,7 @@ PAST = {
         ("2026-07-10 08:00", {"password": "aws-Q3-Zc6v3Bq0"}),
     ],
     "Personal/Email/Proton": [
-        ("2025-12-01 20:30", {"username": "ovitrif@protonmail.com", "password": "pm-Old-Secret-11"}),
+        ("2025-12-01 20:30", {"username": "alex@example.com", "password": "pm-Old-Secret-11"}),
     ],
     "Finance/Kraken": [
         ("2026-03-22 14:15", {"otp": ""}),

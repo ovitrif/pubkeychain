@@ -15,7 +15,7 @@ const Need: React.FC = () => (
   </Center>
 )
 
-const SECRETS = ['OPENAI_API_KEY', 'GH_TOKEN', 'ssh m5a', 'AWS · 2FA', 'STRIPE_SECRET', 'id_ed25519', 'DATABASE_URL', 'Kraken · 2FA']
+const SECRETS = ['OPENAI_API_KEY', 'GH_TOKEN', 'ssh prod', 'AWS · 2FA', 'STRIPE_SECRET', 'id_ed25519', 'DATABASE_URL', 'Kraken · 2FA']
 
 const Flurry: React.FC = () => {
   const f = useCurrentFrame()
