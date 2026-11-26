@@ -30,6 +30,29 @@ fn is_link_local_or_metadata(ip: IpAddr) -> bool {
     }
 }
 
+fn is_private_or_loopback_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_private_or_loopback_ip(IpAddr::V4(v4));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
 fn is_private_or_loopback(url: &Url) -> bool {
     let Some(host) = url.host_str() else {
         return true;
@@ -39,31 +62,7 @@ fn is_private_or_loopback(url: &Url) -> bool {
         return true;
     }
     if let Ok(ip) = lower.trim_matches(['[', ']']).parse::<IpAddr>() {
-        return match ip {
-            IpAddr::V4(v4) => {
-                v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || v4.is_unspecified()
-                    || v4.is_broadcast()
-                    || v4.is_multicast()
-            }
-            IpAddr::V6(v6) => {
-                if let Some(v4) = v6.to_ipv4_mapped() {
-                    return v4.is_loopback()
-                        || v4.is_private()
-                        || v4.is_link_local()
-                        || v4.is_unspecified()
-                        || v4.is_broadcast()
-                        || v4.is_multicast();
-                }
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_multicast()
-                    || (v6.segments()[0] & 0xfe00) == 0xfc00
-                    || (v6.segments()[0] & 0xffc0) == 0xfe80
-            }
-        };
+        return is_private_or_loopback_ip(ip);
     }
     false
 }
@@ -84,6 +83,59 @@ fn check_url(url: &Url, allow_local: bool) -> Result<()> {
     Ok(())
 }
 
+/// Resolve DNS, reject any link-local/metadata (or private/loopback when `!allow_local`) IPs,
+/// pin the verified addresses to prevent DNS rebinding, and follow up to 5 validated redirects.
+async fn get_safe(start: Url, allow_local: bool) -> Result<reqwest::Response> {
+    let mut current = start;
+    for _ in 0..=5 {
+        check_url(&current, allow_local)?;
+        let host = current
+            .host_str()
+            .ok_or_else(|| anyhow!("URL has no host"))?
+            .to_string();
+        let port = current
+            .port_or_known_default()
+            .ok_or_else(|| anyhow!("URL has no port"))?;
+        let mut builder = reqwest::Client::builder()
+            .timeout(Duration::from_secs(8))
+            .user_agent("Mozilla/5.0 (Macintosh) Pubkeychain")
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none());
+        if host.trim_matches(['[', ']']).parse::<IpAddr>().is_err() {
+            let addrs: Vec<std::net::SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), port))
+                    .await
+                    .with_context(|| format!("resolve {host}"))?
+                    .collect();
+            if addrs.is_empty() {
+                bail!("no addresses for {host}");
+            }
+            for addr in &addrs {
+                if is_link_local_or_metadata(addr.ip()) {
+                    bail!("refusing link-local address for {host}");
+                }
+                if !allow_local && is_private_or_loopback_ip(addr.ip()) {
+                    bail!("refusing private or loopback address for {host}");
+                }
+            }
+            builder = builder.resolve_to_addrs(&host, &addrs);
+        }
+        let client = builder.build()?;
+        let resp = client.get(current.clone()).send().await?;
+        if resp.status().is_redirection()
+            && let Some(loc) = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+        {
+            current = current.join(loc).context("bad redirect location")?;
+            continue;
+        }
+        return Ok(resp);
+    }
+    bail!("too many redirects")
+}
+
 /// The best icon the site at `url` offers: a large `<link rel=icon>` or apple-touch-icon from its
 /// home page, else `/favicon.ico`.
 pub async fn fetch(url: &str) -> Result<Favicon> {
@@ -94,22 +146,9 @@ pub async fn fetch(url: &str) -> Result<Favicon> {
     // HTML or HTTP redirects to pivot into loopback/LAN/metadata addresses.
     let allow_local = is_private_or_loopback(&url);
     check_url(&url, allow_local)?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(8))
-        .user_agent("Mozilla/5.0 (Macintosh) Pubkeychain")
-        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() >= 5 {
-                return attempt.error("too many redirects");
-            }
-            if let Err(e) = check_url(attempt.url(), allow_local) {
-                return attempt.error(e);
-            }
-            attempt.follow()
-        }))
-        .build()?;
     let home = url.join("/")?;
     let mut candidates = Vec::new();
-    if let Ok(resp) = client.get(home.clone()).send().await
+    if let Ok(resp) = get_safe(home.clone(), allow_local).await
         && resp.status().is_success()
     {
         let base = resp.url().clone();
@@ -123,7 +162,7 @@ pub async fn fetch(url: &str) -> Result<Favicon> {
     candidates.push(home.join("/favicon.ico")?);
     let mut last = anyhow!("no icon found");
     for c in candidates {
-        match download(&client, c, allow_local).await {
+        match download(c, allow_local).await {
             Ok(f) => return Ok(f),
             Err(e) => last = e,
         }
@@ -142,12 +181,11 @@ async fn read_limited(mut resp: reqwest::Response, max: usize) -> Result<Vec<u8>
     Ok(out)
 }
 
-async fn download(client: &reqwest::Client, url: Url, allow_local: bool) -> Result<Favicon> {
+async fn download(url: Url, allow_local: bool) -> Result<Favicon> {
     if let Some(data) = url.as_str().strip_prefix("data:") {
         bail!("inline icon ({} bytes) not supported", data.len());
     }
-    check_url(&url, allow_local)?;
-    let resp = client.get(url).send().await?;
+    let resp = get_safe(url, allow_local).await?;
     if !resp.status().is_success() {
         bail!("HTTP {}", resp.status());
     }

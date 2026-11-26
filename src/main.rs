@@ -195,13 +195,19 @@ enum Cmd {
         pw: PasswordArgs,
     },
     /// Remove an entry
-    Rm { entry: String },
+    Rm {
+        entry: String,
+        #[command(flatten)]
+        pw: PasswordArgs,
+    },
     /// Attach a file to an entry
     Attach {
         entry: String,
         file: PathBuf,
         #[arg(long)]
         name: Option<String>,
+        #[command(flatten)]
+        pw: PasswordArgs,
     },
     /// Run a command with secrets injected; secret values are redacted from its output
     Run {
@@ -599,11 +605,15 @@ async fn real_main() -> Result<i32> {
                 (PasswordSource::Prompt, Some(saved)) if !remember => saved,
                 (src, _) => unlock::read_password(src, "Master password: ")?,
             };
+            let (_, recovered) = unlock::open_or_recover_remote(
+                &cfg,
+                &unlock::credentials(&cfg, password.clone())?,
+            )
+            .await?;
+            if recovered {
+                eprintln!("pulled re-keyed vault from homeserver");
+            }
             if remember {
-                vault::open_file(
-                    &cfg.vault_path,
-                    &unlock::credentials(&cfg, password.clone())?,
-                )?;
                 secrets::store(&remembered, &password)?;
                 eprintln!(
                     "master password remembered ({:?} backend); agents can now unlock headless",
@@ -914,15 +924,50 @@ async fn real_main() -> Result<i32> {
             };
             println!("{}", ok_message(resp)?);
         }
-        Cmd::Rm { entry } => {
+        Cmd::Rm { entry, pw } => {
             let (cfg, entry) = ops::route(&entry)?;
+            let master_password = match pw.source() {
+                PasswordSource::Prompt => None,
+                src => Some(unlock::read_password(&src, "Master password: ")?.to_string()),
+            };
             unlock_interactive_if_needed(&cfg).await?;
-            println!(
-                "{}",
-                ok_message(daemon::request_to(&cfg, &Request::Remove { entry }).await?)?
-            );
+            let resp = daemon::request_to(
+                &cfg,
+                &Request::Remove {
+                    entry: entry.clone(),
+                    master_password,
+                },
+            )
+            .await?;
+            let resp = match resp {
+                Response::Error { ref message }
+                    if message.contains("requires the master password")
+                        && std::io::stdin().is_terminal()
+                        && std::io::stderr().is_terminal() =>
+                {
+                    let mp = unlock::read_password(
+                        &PasswordSource::Prompt,
+                        "Master password to remove entry: ",
+                    )?;
+                    daemon::request_to(
+                        &cfg,
+                        &Request::Remove {
+                            entry,
+                            master_password: Some(mp.to_string()),
+                        },
+                    )
+                    .await?
+                }
+                other => other,
+            };
+            println!("{}", ok_message(resp)?);
         }
-        Cmd::Attach { entry, file, name } => {
+        Cmd::Attach {
+            entry,
+            file,
+            name,
+            pw,
+        } => {
             let (cfg, entry) = ops::route(&entry)?;
             let data = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
             let name = name.unwrap_or_else(|| {
@@ -930,12 +975,45 @@ async fn real_main() -> Result<i32> {
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_else(|| "file".into())
             });
-            let req = Request::Attach {
-                entry,
-                name,
-                data_b64: base64::engine::general_purpose::STANDARD.encode(data),
+            let data_b64 = base64::engine::general_purpose::STANDARD.encode(data);
+            let master_password = match pw.source() {
+                PasswordSource::Prompt => None,
+                src => Some(unlock::read_password(&src, "Master password: ")?.to_string()),
             };
-            println!("{}", ok_message(agent(&cfg, req).await?)?);
+            let resp = agent(
+                &cfg,
+                Request::Attach {
+                    entry: entry.clone(),
+                    name: name.clone(),
+                    data_b64: data_b64.clone(),
+                    master_password,
+                },
+            )
+            .await?;
+            let resp = match resp {
+                Response::Error { ref message }
+                    if message.contains("requires the master password")
+                        && std::io::stdin().is_terminal()
+                        && std::io::stderr().is_terminal() =>
+                {
+                    let mp = unlock::read_password(
+                        &PasswordSource::Prompt,
+                        "Master password to overwrite attachment: ",
+                    )?;
+                    agent(
+                        &cfg,
+                        Request::Attach {
+                            entry,
+                            name,
+                            data_b64,
+                            master_password: Some(mp.to_string()),
+                        },
+                    )
+                    .await?
+                }
+                other => other,
+            };
+            println!("{}", ok_message(resp)?);
         }
         Cmd::Run {
             env,
@@ -989,8 +1067,11 @@ async fn real_main() -> Result<i32> {
                 IdentityCmd::Show => println!("{}", cfg.pubky.as_deref().unwrap_or("(none)")),
                 IdentityCmd::Phrase { pw } => {
                     let password = unlock::read_password(&pw.source(), "Master password: ")?;
-                    vault::open_file(&cfg.vault_path, &unlock::credentials(&cfg, password)?)?;
-                    match secrets::load(secrets::RECOVERY_PHRASE)? {
+                    vault::open_file(
+                        &cfg.vault_path,
+                        &unlock::credentials(&cfg, password.clone())?,
+                    )?;
+                    match secrets::load_recovery_phrase(&password)? {
                         Some(p) => println!("{}", p.as_str()),
                         None => bail!(
                             "no recovery phrase stored on this machine (Ring login or recovery-file restore)"
@@ -1038,7 +1119,7 @@ async fn real_main() -> Result<i32> {
                 bail!("`pkc passwd` needs both current and new passwords; use interactive prompt or `--password-stdin` (two lines)");
             }
             let current = unlock::read_password(&src, "Current master password: ")?;
-            let creds = unlock::credentials(&cfg, current)?;
+            let creds = unlock::credentials(&cfg, current.clone())?;
             let mut db = vault::open_file(&cfg.vault_path, &creds)?;
             let new = unlock::read_password(&src, "New master password: ")?;
             if matches!(src, PasswordSource::Prompt) {
@@ -1054,7 +1135,10 @@ async fn real_main() -> Result<i32> {
             if daemon::is_running_for(&cfg).await {
                 ok_message(daemon::request_to(&cfg, &Request::Lock).await?)?;
             }
-            let session = if cfg.auto_sync && cfg.identity.is_some() {
+            let has_remote = cfg.identity.is_some()
+                && (cfg.auto_sync
+                    || sync::SyncState::load(&cfg).is_ok_and(|s| s.base_hash.is_some()));
+            let session = if has_remote {
                 let s = identity::session(&cfg).await?;
                 // Pull and merge remote changes before re-keying so unsynced edits from other
                 // devices are never overwritten.
@@ -1065,8 +1149,19 @@ async fn real_main() -> Result<i32> {
                 None
             };
             let new_creds = unlock::credentials(&cfg, new.clone())?;
-            let bytes = vault::save_bytes(&mut db, &new_creds)?;
-            config::write_private(&cfg.vault_path, &bytes)?;
+            let bytes = {
+                let lock_path = cfg.vault_file("vault.lock")?;
+                let _lock = config::FileLock::acquire(&lock_path)?;
+                let mut latest = vault::open_file(&cfg.vault_path, &creds)?;
+                let bytes = vault::save_bytes(&mut latest, &new_creds)?;
+                config::write_private(&cfg.vault_path, &bytes)?;
+                bytes
+            };
+            if cfg.vault == config::MAIN_VAULT
+                && let Err(e) = secrets::reencrypt_recovery_phrase(&current, &new)
+            {
+                eprintln!("warning: could not re-encrypt stored recovery phrase: {e:#}");
+            }
             let remembered = secrets::master_password(&cfg);
             if secrets::load(&remembered)?.is_some() {
                 secrets::store(&remembered, &new)?;

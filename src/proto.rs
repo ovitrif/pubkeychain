@@ -70,11 +70,15 @@ pub enum Request {
     },
     Remove {
         entry: String,
+        #[serde(default)]
+        master_password: Option<String>,
     },
     Attach {
         entry: String,
         name: String,
         data_b64: String,
+        #[serde(default)]
+        master_password: Option<String>,
     },
     Sync,
     Lock,

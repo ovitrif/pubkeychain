@@ -201,3 +201,57 @@ pub fn touch_id_master_password(cfg: &config::Config) -> String {
 }
 
 pub const RECOVERY_PHRASE: &str = "recovery-phrase";
+
+const PHRASE_KDBX_PREFIX: &str = "pkc-phrase-kdbx:";
+
+/// Store the recovery phrase encrypted at rest under `password` (KDBX 4 / Argon2id) so even on
+/// the file backend it is never kept in plaintext on disk.
+pub fn store_recovery_phrase(phrase: &str, password: &str) -> Result<()> {
+    use base64::Engine as _;
+    let mut db = crate::vault::new_database("pubkeychain-recovery");
+    let update = crate::vault::EntryUpdate {
+        password: Some(Zeroizing::new(phrase.to_string())),
+        ..Default::default()
+    };
+    crate::vault::upsert(&mut db, "recovery-phrase", update)?;
+    let creds = crate::vault::Credentials::password(password);
+    let bytes = crate::vault::save_bytes(&mut db, &creds)?;
+    let encoded = format!(
+        "{PHRASE_KDBX_PREFIX}{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    );
+    store(RECOVERY_PHRASE, &encoded)
+}
+
+/// Load the stored recovery phrase, decrypting KDBX-sealed blobs with `password` and
+/// transparently upgrading legacy plaintext items in place.
+pub fn load_recovery_phrase(password: &str) -> Result<Option<Zeroizing<String>>> {
+    use base64::Engine as _;
+    let Some(raw) = load(RECOVERY_PHRASE)? else {
+        return Ok(None);
+    };
+    if let Some(b64) = raw.strip_prefix(PHRASE_KDBX_PREFIX) {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .context("corrupt encrypted recovery phrase")?;
+        let creds = crate::vault::Credentials::password(password);
+        let db = crate::vault::open_bytes(&bytes, &creds)
+            .context("cannot decrypt stored recovery phrase with this master password")?;
+        let entry = crate::vault::find_entry(&db, "recovery-phrase")?;
+        let phrase = entry
+            .get_password()
+            .ok_or_else(|| anyhow::anyhow!("encrypted recovery phrase entry is empty"))?;
+        return Ok(Some(Zeroizing::new(phrase.to_string())));
+    }
+    // Legacy plaintext stored by earlier versions: upgrade it in place to encrypted storage.
+    let _ = store_recovery_phrase(&raw, password);
+    Ok(Some(raw))
+}
+
+/// Re-encrypt any stored recovery phrase when the master password changes.
+pub fn reencrypt_recovery_phrase(old_password: &str, new_password: &str) -> Result<()> {
+    if let Some(phrase) = load_recovery_phrase(old_password)? {
+        store_recovery_phrase(&phrase, new_password)?;
+    }
+    Ok(())
+}

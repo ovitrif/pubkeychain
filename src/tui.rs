@@ -514,7 +514,11 @@ impl App {
                 Ok(_) => {
                     self.phrase = Zeroizing::new(value);
                     self.invite = None;
-                    self.after_identity()
+                    if self.testnet {
+                        self.after_identity()
+                    } else {
+                        self.go(Step::Invite)
+                    }
                 }
                 Err(e) => self.error = Some(format!("{e:#}")),
             },
@@ -532,7 +536,12 @@ impl App {
                 match identity::keypair_from_recovery_file(&bytes, &self.input) {
                     Ok(_) => {
                         self.recovery_pass = Zeroizing::new(std::mem::take(&mut self.input));
-                        self.after_identity()
+                        self.invite = None;
+                        if self.testnet {
+                            self.after_identity()
+                        } else {
+                            self.go(Step::Invite)
+                        }
                     }
                     Err(e) => self.error = Some(format!("{e:#}")),
                 }

@@ -47,11 +47,11 @@ pub struct State {
     /// When the background sync runs next; edits made offline are pushed (and merged) once it succeeds.
     next_sync: Instant,
     /// Hash of the vault file as this daemon last read or wrote it.
-    disk_hash: String,
+    pub(crate) disk_hash: String,
     /// Root group UUID of the opened database; guards against ever persisting an empty replacement.
     root_uuid: keepass::db::GroupId,
     /// Monotonic counter incremented on every local write so off-lock syncs detect concurrent edits.
-    write_gen: u64,
+    pub(crate) write_gen: u64,
     /// Monotonic counter incremented only when the vault contents actually change (writes, reloads, pulls/merges).
     pub(crate) vault_rev: u64,
     /// Single-flight guard serializing concurrent syncs without blocking vault operations.
@@ -566,16 +566,33 @@ fn check_upsert_policy(
         .url
         .as_deref()
         .is_some_and(|u| existing.get_url() != Some(u));
-    if touches_policy || changes_url {
-        let proven = match (master_password, &st.creds.password) {
-            (Some(given), Some(held)) => constant_time_eq(given.as_bytes(), held.as_bytes()),
-            _ => false,
-        };
-        if !proven {
-            bail!(
-                "policy: modifying `{path}` policy fields or URL requires the master password"
-            );
-        }
+    let changes_secret = entry.password.is_some()
+        || entry.generate.is_some()
+        || entry.otp.is_some()
+        || entry.fields.iter().any(|(k, _, protected)| {
+            *protected
+                || existing
+                    .fields
+                    .get(k)
+                    .is_some_and(|cur| cur.is_protected())
+        });
+    if touches_policy || changes_url || changes_secret {
+        verify_master_password(
+            st,
+            master_password,
+            &format!("policy: modifying `{path}` policy fields, URL or secrets requires the master password"),
+        )?;
+    }
+    Ok(())
+}
+
+fn verify_master_password(st: &State, given: Option<&str>, msg: &str) -> Result<()> {
+    let proven = match (given, &st.creds.password) {
+        (Some(g), Some(held)) => constant_time_eq(g.as_bytes(), held.as_bytes()),
+        _ => false,
+    };
+    if !proven {
+        bail!("{msg}");
     }
     Ok(())
 }
@@ -995,7 +1012,15 @@ async fn handle(state: &Shared, req: Request) -> (Response, bool) {
                             message: format!("saved `{}`", entry.path),
                         }
                     }
-                    Request::Remove { entry } => {
+                    Request::Remove {
+                        entry,
+                        master_password,
+                    } => {
+                        verify_master_password(
+                            &st,
+                            master_password.as_deref(),
+                            &format!("policy: removing `{entry}` requires the master password"),
+                        )?;
                         vault::remove(&mut st.db, &entry)?;
                         st.persist()?;
                         audit(&format!("REMOVE {}", vault_ref(&st.cfg, &entry)));
@@ -1008,7 +1033,20 @@ async fn handle(state: &Shared, req: Request) -> (Response, bool) {
                         entry,
                         name,
                         data_b64,
+                        master_password,
                     } => {
+                        let overwriting = vault::find_entry(&st.db, &entry)
+                            .ok()
+                            .is_some_and(|e| e.attachments_named().any(|(n, _)| n == name));
+                        if overwriting {
+                            verify_master_password(
+                                &st,
+                                master_password.as_deref(),
+                                &format!(
+                                    "policy: overwriting attachment `{name}` on `{entry}` requires the master password"
+                                ),
+                            )?;
+                        }
                         let data = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
                         vault::add_attachment(&mut st.db, &entry, &name, data)?;
                         st.persist()?;

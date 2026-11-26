@@ -103,6 +103,72 @@ pub fn spawn_daemon(cfg: &Config, password: &str, ttl: Duration) -> Result<()> {
     }
 }
 
+/// Open the local vault, or if the password changed on another device (`pkc passwd`) and this
+/// profile is synced with no unsynced local edits, pull and adopt the re-keyed remote copy.
+pub async fn open_or_recover_remote(
+    cfg: &Config,
+    creds: &Credentials,
+) -> Result<(keepass::Database, bool)> {
+    match vault::open_file(&cfg.vault_path, creds) {
+        Ok(db) => Ok((db, false)),
+        Err(local_err) => {
+            let has_remote = cfg.identity.is_some()
+                && (cfg.auto_sync
+                    || crate::sync::SyncState::load(cfg)
+                        .is_ok_and(|s| s.base_hash.is_some()));
+            if !has_remote {
+                return Err(local_err);
+            }
+            let Ok(session) = crate::identity::session(cfg).await else {
+                return Err(local_err);
+            };
+            let Ok(remote_path) = cfg.remote_path() else {
+                return Err(local_err);
+            };
+            let Ok(Some(remote_bytes)) = crate::sync::pull_bytes(&session, remote_path).await
+            else {
+                return Err(local_err);
+            };
+            let Ok(remote_db) = vault::open_bytes(&remote_bytes, creds) else {
+                return Err(local_err);
+            };
+            let lock_path = cfg.vault_file("vault.lock")?;
+            let _lock = crate::config::FileLock::acquire(&lock_path)?;
+            let mut sync_state = crate::sync::SyncState::load(cfg)?;
+            let local_bytes = std::fs::read(&cfg.vault_path).unwrap_or_default();
+            let local_hash = vault::sha256_hex(&local_bytes);
+            if sync_state.base_hash.as_deref() != Some(local_hash.as_str()) {
+                bail!(
+                    "the homeserver vault opens with this password (it was likely re-keyed on another device), \
+                     but your local vault has unsynced edits or unknown sync state under the previous password; \
+                     unlock with your previous password to back up local changes first"
+                );
+            }
+            crate::config::write_private(&cfg.vault_path, &remote_bytes)?;
+            sync_state.base_hash = Some(vault::sha256_hex(&remote_bytes));
+            sync_state.save(cfg)?;
+            if let Some(new_pw) = creds.password.as_deref() {
+                let remembered = secrets::master_password(cfg);
+                if let Ok(Some(old_pw)) = secrets::load(&remembered) {
+                    if cfg.vault == crate::config::MAIN_VAULT {
+                        let _ = secrets::reencrypt_recovery_phrase(&old_pw, new_pw);
+                    }
+                    let _ = secrets::store(&remembered, new_pw);
+                }
+                let tid = secrets::touch_id_master_password(cfg);
+                if let Ok(Some(old_tid)) = secrets::load(&tid) {
+                    if cfg.vault == crate::config::MAIN_VAULT {
+                        let _ = secrets::reencrypt_recovery_phrase(&old_tid, new_pw);
+                    }
+                    let _ = secrets::store(&tid, new_pw);
+                }
+            }
+            daemon::audit(&format!("RECOVER remote re-keyed vault {}", cfg.vault));
+            Ok((remote_db, true))
+        }
+    }
+}
+
 /// Make sure an agent is running; start one from a remembered master password if allowed.
 pub async fn ensure_unlocked(cfg: &Config) -> Result<()> {
     if daemon::is_running_for(cfg).await {

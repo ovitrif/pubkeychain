@@ -90,6 +90,16 @@ impl App {
                 Ok(json!({ "b64": B64.encode(&f.data), "mime": f.mime }))
             }
             "qr.scan_screen" => Ok(json!({ "text": crate::qr::scan_screen().await? })),
+            "clipboard.schedule_clear" => {
+                let expected: String = param(&params, "expected_sha256")?;
+                let delay = params
+                    .get("delay_secs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(30)
+                    .clamp(1, 120);
+                schedule_clipboard_clear(expected, Duration::from_secs(delay));
+                Ok(json!({ "scheduled": true }))
+            }
             "audit" => {
                 let limit: Option<usize> = param(&params, "limit")?;
                 let text =
@@ -158,10 +168,13 @@ impl App {
             out["unlock_ttl_secs"] = json!(cfg.unlock_ttl_secs);
             out["allow_totp"] = json!(cfg.agent.allow_totp);
             out["bind_to_entry_host"] = json!(cfg.agent.bind_to_entry_host);
+            out["vault"] = json!(cfg.vault);
+            out["vaults"] = json!(cfg.vault_names());
         }
         if let Some(shared) = unlocked {
             let st = shared.lock().await;
             out["entries"] = json!(vault::list(&st.db, None).len());
+            out["trash_count"] = json!(vault::list_trash(&st.db).len());
             out["last_sync"] = json!(st.last_sync);
             out["vault_rev"] = json!(st.vault_rev);
             out["idle_lock_in_secs"] = json!(if st.ttl.is_zero() {
@@ -381,9 +394,17 @@ impl App {
             }
         };
         cfg.save()?;
-        shared.lock().await.cfg_mtime = daemon::config_mtime();
+        let cur_pw = {
+            let mut st = shared.lock().await;
+            st.cfg_mtime = daemon::config_mtime();
+            st.creds.password.clone()
+        };
         if let Some(words) = &phrase {
-            secrets::store(secrets::RECOVERY_PHRASE, words)?;
+            if let Some(pw) = cur_pw {
+                secrets::store_recovery_phrase(words, &pw)?;
+            } else {
+                secrets::store(secrets::RECOVERY_PHRASE, words)?;
+            }
         }
         self.inner.lock().await.ring = None;
         Ok(json!({ "pubky": cfg.pubky, "sync": message }))
@@ -400,6 +421,9 @@ impl App {
             0 => 0,
             s => s.max(60),
         });
+        let (_, recovered) = unlock::open_or_recover_remote(&cfg, &creds)
+            .await
+            .inspect_err(|_| daemon::audit("UNLOCK-FAILED app"))?;
         let shared =
             daemon::open(cfg, creds, ttl).inspect_err(|_| daemon::audit("UNLOCK-FAILED app"))?;
         {
@@ -425,7 +449,7 @@ impl App {
             daemon::audit("UNLOCK app");
         }
         self.inner.lock().await.hosting_agent = hosting;
-        Ok(json!({ "unlocked": true, "hosting_agent": hosting }))
+        Ok(json!({ "unlocked": true, "hosting_agent": hosting, "recovered": recovered }))
     }
 
     async fn lock(&self) -> Result<Value> {
@@ -453,6 +477,9 @@ impl App {
                 st.refresh_from_disk()?;
             }
             return Ok(json!({ "message": daemon::sync_shared(&shared).await? }));
+        }
+        if method == "passwd" {
+            return self.passwd(&shared, params).await;
         }
         let mut need_sync = false;
         let out = {
@@ -527,6 +554,29 @@ impl App {
                     need_sync = true;
                     json!({})
                 }
+                "trash.list" => json!({
+                    "entries": vault::list_trash(&st.db),
+                    "icons": vault::icons(&st.db)
+                        .into_iter()
+                        .map(|(id, data)| (id, B64.encode(data)))
+                        .collect::<std::collections::BTreeMap<_, _>>(),
+                }),
+                "trash.restore" => {
+                    let id = id()?;
+                    let eid = vault::restore_from_trash(&mut st.db, &id)?;
+                    st.persist()?;
+                    daemon::audit(&format!("RESTORE-TRASH {id} (app)"));
+                    need_sync = true;
+                    json!({ "uuid": eid.uuid().to_string() })
+                }
+                "trash.delete" => {
+                    let id = id()?;
+                    vault::purge_from_trash(&mut st.db, &id)?;
+                    st.persist()?;
+                    daemon::audit(&format!("PURGE-TRASH {id} (app)"));
+                    need_sync = true;
+                    json!({})
+                }
                 "entry.totp" => {
                     let entry = vault::find_entry(&st.db, &id()?)?;
                     let otp = entry
@@ -593,7 +643,7 @@ impl App {
                     if !ok {
                         bail!("wrong master password");
                     }
-                    let phrase = secrets::load(secrets::RECOVERY_PHRASE)?.ok_or_else(|| {
+                    let phrase = secrets::load_recovery_phrase(&password)?.ok_or_else(|| {
                         anyhow!("no recovery phrase on this device (signed in with Ring?)")
                     })?;
                     json!({ "phrase": phrase.as_str() })
@@ -610,6 +660,160 @@ impl App {
             return Ok(obj);
         }
         Ok(out)
+    }
+
+    async fn passwd(&self, shared: &Shared, params: &Value) -> Result<Value> {
+        let current: String = param(params, "current")?;
+        let new: String = param(params, "new")?;
+        let cfg = {
+            let st = shared.lock().await;
+            let ok = st
+                .creds
+                .password
+                .as_ref()
+                .is_some_and(|p| daemon::constant_time_eq(p.as_bytes(), current.as_bytes()));
+            if !ok {
+                bail!("wrong current master password");
+            }
+            if new.len() < 8 && st.cfg.keyfile.is_none() {
+                bail!("choose a master password of at least 8 characters");
+            }
+            st.cfg.clone()
+        };
+        let has_remote = cfg.identity.is_some()
+            && (cfg.auto_sync
+                || crate::sync::SyncState::load(&cfg).is_ok_and(|s| s.base_hash.is_some()));
+        if has_remote {
+            let _ = daemon::sync_shared(shared).await?;
+        }
+        let new_creds = unlock::credentials(&cfg, Zeroizing::new(new.clone()))?;
+        let bytes = {
+            let mut st = shared.lock().await;
+            st.last_used = Instant::now();
+            let lock_path = st.cfg.vault_file("vault.lock")?;
+            let _lock = config::FileLock::acquire(&lock_path)?;
+            // Re-read under vault.lock and merge any external writes (KeePassXC / CLI) before re-keying.
+            let disk_bytes = std::fs::read(&st.cfg.vault_path)?;
+            let disk_hash = vault::sha256_hex(&disk_bytes);
+            if disk_hash != st.disk_hash {
+                let disk_db = vault::open_bytes(&disk_bytes, &st.creds)?;
+                vault::merge(&mut st.db, &disk_db)?;
+            }
+            let bytes = vault::save_bytes(&mut st.db, &new_creds)?;
+            config::write_private(&st.cfg.vault_path, &bytes)?;
+            st.creds = new_creds;
+            st.disk_hash = vault::sha256_hex(&bytes);
+            st.write_gen = st.write_gen.wrapping_add(1);
+            st.vault_rev = st.vault_rev.wrapping_add(1);
+            bytes
+        };
+        if !self.inner.lock().await.hosting_agent && daemon::is_running_for(&cfg).await {
+            let _ = daemon::request_to(&cfg, &crate::proto::Request::Lock).await;
+        }
+        if cfg.vault == config::MAIN_VAULT
+            && let Err(e) = secrets::reencrypt_recovery_phrase(&current, &new)
+        {
+            daemon::audit(&format!("WARN phrase-reencrypt-failed: {e}"));
+        }
+        let remembered = secrets::master_password(&cfg);
+        if secrets::load(&remembered)?.is_some() {
+            let _ = secrets::store(&remembered, &new);
+        }
+        let touch_id_item = secrets::touch_id_master_password(&cfg);
+        if secrets::load(&touch_id_item)?.is_some() {
+            let _ = secrets::store(&touch_id_item, &new);
+        }
+        daemon::audit(&format!("PASSWD {} (app)", cfg.vault));
+        let mut sync_msg = None;
+        let mut sync_error = None;
+        if has_remote {
+            match identity::session(&cfg).await {
+                Ok(session) => match crate::sync::push_bytes(&session, cfg.remote_path()?, bytes.clone()).await {
+                    Ok(()) => {
+                        let mut sync_state = crate::sync::SyncState::load(&cfg)?;
+                        sync_state.base_hash = Some(vault::sha256_hex(&bytes));
+                        sync_state.save(&cfg)?;
+                        sync_msg = Some("homeserver copy updated".to_string());
+                    }
+                    Err(e) => sync_error = Some(format!("{e:#}")),
+                },
+                Err(e) => sync_error = Some(format!("{e:#}")),
+            }
+        }
+        Ok(json!({ "changed": true, "sync": sync_msg, "sync_error": sync_error }))
+    }
+}
+
+/// Clear the OS clipboard after `delay` only if its contents still match `expected_sha256`.
+/// Works even when the browser tab is unfocused/closed or the desktop app is hidden to tray.
+fn schedule_clipboard_clear(expected_sha256: String, delay: Duration) {
+    tokio::spawn(async move {
+        tokio::time::sleep(delay).await;
+        let _ = tokio::task::spawn_blocking(move || clear_clipboard_if_match(&expected_sha256)).await;
+    });
+}
+
+fn clear_clipboard_if_match(expected_sha256: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let Ok(out) = Command::new("/usr/bin/pbpaste").output() else {
+            return;
+        };
+        if !out.status.success() {
+            return;
+        }
+        if vault::sha256_hex(&out.stdout) == expected_sha256
+            && let Ok(mut child) = Command::new("/usr/bin/pbcopy")
+                .stdin(Stdio::piped())
+                .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(b"");
+            }
+            let _ = child.wait();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let read = Command::new("wl-paste")
+            .arg("-n")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .or_else(|| {
+                Command::new("xclip")
+                    .args(["-o", "-selection", "clipboard"])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+            });
+        let Some(out) = read else { return };
+        if vault::sha256_hex(&out.stdout) != expected_sha256 {
+            return;
+        }
+        let clear = Command::new("wl-copy")
+            .stdin(Stdio::piped())
+            .spawn()
+            .or_else(|_| {
+                Command::new("xclip")
+                    .args(["-i", "-selection", "clipboard"])
+                    .stdin(Stdio::piped())
+                    .spawn()
+            });
+        if let Ok(mut child) = clear {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(b"");
+            }
+            let _ = child.wait();
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = expected_sha256;
     }
 }
 

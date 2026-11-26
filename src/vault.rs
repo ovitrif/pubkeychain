@@ -526,6 +526,66 @@ pub fn remove(db: &mut Database, path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Entries currently in the KeePass Recycle Bin.
+pub fn list_trash(db: &Database) -> Vec<EntryInfo> {
+    let Some(bin) = db.recycle_bin().map(|g| g.id()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<EntryInfo> = db
+        .iter_all_entries()
+        .filter(|e| ancestry(db, e.parent().id()).contains(&bin))
+        .map(|e| entry_info(&e))
+        .collect();
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
+}
+
+/// Restore an entry from the Recycle Bin back to the Root group, advancing `location_changed`.
+pub fn restore_from_trash(db: &mut Database, uuid: &str) -> Result<EntryId> {
+    let bin = db
+        .recycle_bin()
+        .map(|g| g.id())
+        .ok_or_else(|| anyhow!("recycle bin is empty"))?;
+    let id = db
+        .iter_all_entries()
+        .find(|e| {
+            ancestry(db, e.parent().id()).contains(&bin)
+                && e.id().uuid().to_string().eq_ignore_ascii_case(uuid)
+        })
+        .map(|e| e.id())
+        .ok_or_else(|| anyhow!("no trashed entry `{uuid}`"))?;
+    let root_id = db.root().id();
+    let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
+    entry.move_to(root_id).map_err(|e| anyhow!("{e}"))?;
+    let now = keepass::db::Times::now();
+    let next = match entry.times.location_changed {
+        Some(prev) if prev >= now => prev + chrono::Duration::seconds(1),
+        _ => now,
+    };
+    entry.times.location_changed = Some(next);
+    Ok(id)
+}
+
+/// Permanently delete an entry from the Recycle Bin, recording a KeePass DeletedObject tombstone
+/// via `track_changes().remove()` so the deletion propagates across sync merges.
+pub fn purge_from_trash(db: &mut Database, uuid: &str) -> Result<()> {
+    let bin = db
+        .recycle_bin()
+        .map(|g| g.id())
+        .ok_or_else(|| anyhow!("recycle bin is empty"))?;
+    let id = db
+        .iter_all_entries()
+        .find(|e| {
+            ancestry(db, e.parent().id()).contains(&bin)
+                && e.id().uuid().to_string().eq_ignore_ascii_case(uuid)
+        })
+        .map(|e| e.id())
+        .ok_or_else(|| anyhow!("no trashed entry `{uuid}`"))?;
+    let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
+    entry.track_changes().remove();
+    Ok(())
+}
+
 pub fn add_attachment(db: &mut Database, path: &str, name: &str, data: Vec<u8>) -> Result<()> {
     let id = find_entry_id(db, path)?;
     let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
@@ -806,6 +866,10 @@ pub struct EntryInput {
     pub fields: Vec<Field>,
     pub tags: Vec<String>,
     pub policy: Policy,
+    /// Optional optimistic concurrency token (previous `modified` timestamp); rejected on mismatch
+    /// unless `force` is true so an open editor never silently clobbers a remote sync edit.
+    pub expected_modified: Option<String>,
+    pub force: bool,
 }
 
 pub fn save_entry(db: &mut Database, input: &EntryInput) -> Result<EntryId> {
@@ -889,6 +953,20 @@ pub fn save_entry(db: &mut Database, input: &EntryInput) -> Result<EntryId> {
     };
     let id = match existing {
         Some(id) => {
+            if !input.force
+                && let Some(expected) = input.expected_modified.as_deref()
+            {
+                let current_mod = db.entry(id).and_then(|e| {
+                    e.times
+                        .last_modification
+                        .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+                });
+                if current_mod.as_deref() != Some(expected) {
+                    bail!(
+                        "CONFLICT: this entry was updated elsewhere since you opened it; reload or overwrite"
+                    );
+                }
+            }
             let current_parent = db
                 .entry(id)
                 .map(|e| e.parent().id())
@@ -1274,5 +1352,32 @@ mod tests {
         let e = find_entry(&db, &uuid).unwrap();
         assert!(entry_history(&e).is_empty());
         assert!(e.custom_icon().is_some());
+    }
+
+    #[test]
+    fn purge_from_trash_records_tombstone_and_survives_merge() {
+        let creds = Credentials::password("tombstone-pass");
+        let mut a = new_database("a");
+        let id = save_entry(
+            &mut a,
+            &EntryInput {
+                group: "Dev".into(),
+                title: "PurgeMe".into(),
+                password: "secret".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .uuid()
+        .to_string();
+        let mut b = open_bytes(&save_bytes(&mut a, &creds).unwrap(), &creds).unwrap();
+
+        remove(&mut a, &id).unwrap();
+        purge_from_trash(&mut a, &id).unwrap();
+        assert!(list_trash(&a).is_empty());
+
+        merge(&mut b, &a).unwrap();
+        assert!(find_entry(&b, &id).is_err(), "purged entry resurrected on merge");
+        assert!(list_trash(&b).is_empty(), "purged entry reappeared in trash on merge");
     }
 }
