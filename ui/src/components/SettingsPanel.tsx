@@ -144,7 +144,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
 
   // Connect offline vault to Pubky homeserver dialog
   const [connectOpen, setConnectOpen] = useState(false)
-  const [connectServer, setConnectServer] = useState<'staging' | 'production' | 'custom'>('staging')
+  const [connectServer, setConnectServer] = useState<'production' | 'staging' | 'custom'>('production')
   const [connectCustom, setConnectCustom] = useState('')
   const [connectId, setConnectId] = useState<'key' | 'phrase' | 'ring'>('key')
   const [connectPhrase, setConnectPhrase] = useState('')
@@ -453,8 +453,8 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
                 onValueChange={(v) => { setConnectServer(v as typeof connectServer); setConnectRing(undefined) }}
                 className="grid gap-1.5"
               >
-                <Label htmlFor="chs-staging" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="chs-staging" value="staging" />Pubky staging</Label>
                 <Label htmlFor="chs-prod" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="chs-prod" value="production" />Pubky production</Label>
+                <Label htmlFor="chs-staging" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="chs-staging" value="staging" />Pubky staging</Label>
                 <Label htmlFor="chs-custom" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="chs-custom" value="custom" />Custom homeserver key</Label>
               </RadioGroup>
               {connectServer === 'custom' && (

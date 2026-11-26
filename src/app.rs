@@ -187,14 +187,14 @@ impl App {
     }
 
     fn setup_config(params: &Value) -> Result<Config> {
-        let mut cfg = Config::new("staging", Config::default_vault_path()?);
+        let mut cfg = Config::new("production", Config::default_vault_path()?);
         Self::apply_homeserver(&mut cfg, params)?;
         Ok(cfg)
     }
 
     /// The `homeserver` (preset or key) and `testnet` params of setup and connect.
     fn apply_homeserver(cfg: &mut Config, params: &Value) -> Result<()> {
-        let homeserver = opt_str(params, "homeserver").unwrap_or_else(|| "staging".into());
+        let homeserver = opt_str(params, "homeserver").unwrap_or_else(|| "production".into());
         let testnet = params
             .get("testnet")
             .and_then(Value::as_bool)

@@ -78,7 +78,7 @@ async fn scenario(a: &Path, b: &Path, c: &Path, phrase: &str, master: &str) {
     // Device A: restore the identity; the vault is cloned from staging.
     let out = ok(
         a,
-        &["init", "--phrase-stdin", "--password-stdin"],
+        &["init", "--homeserver", "staging", "--phrase-stdin", "--password-stdin"],
         Some(&format!("{pw}{phrase}\n")),
     );
     assert!(out.contains("(homeserver)"), "{out}");
@@ -139,7 +139,7 @@ async fn scenario(a: &Path, b: &Path, c: &Path, phrase: &str, master: &str) {
     // Device B: second restore sees A's entry; concurrent edits merge.
     ok(
         b,
-        &["init", "--phrase-stdin", "--password-stdin"],
+        &["init", "--homeserver", "staging", "--phrase-stdin", "--password-stdin"],
         Some(&format!("{pw}{phrase}\n")),
     );
     ok(
@@ -172,7 +172,7 @@ async fn scenario(a: &Path, b: &Path, c: &Path, phrase: &str, master: &str) {
 
     // Device C: Pubky Ring route over the production relay; a signer stands in for the Ring app.
     let mut login = Command::new(PKC)
-        .args(["login", "--password-stdin"])
+        .args(["login", "--homeserver", "staging", "--password-stdin"])
         .env("PKC_HOME", c)
         .env("PKC_SECRET_BACKEND", "file")
         .stdin(Stdio::piped())

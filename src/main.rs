@@ -55,8 +55,8 @@ enum Cmd {
     Setup,
     /// Non-interactive setup (for scripts and headless machines)
     Init {
-        /// Homeserver: staging (default), production, testnet, or a homeserver public key
-        #[arg(long, default_value = "staging")]
+        /// Homeserver: production (default), staging, testnet, or a homeserver public key
+        #[arg(long, default_value = "production")]
         homeserver: String,
         /// Local vault path (default: $PKC_HOME/vault.kdbx)
         #[arg(long = "vault-path")]
@@ -99,7 +99,7 @@ enum Cmd {
         /// Sign up a new account on the configured homeserver with this invite code
         #[arg(long)]
         invite: Option<String>,
-        /// Homeserver for a first-time login (staging, production, or key)
+        /// Homeserver for a first-time login (production, staging, or key)
         #[arg(long)]
         homeserver: Option<String>,
         #[arg(long)]
@@ -470,7 +470,7 @@ async fn real_main() -> Result<i32> {
             } else {
                 IdentityChoice::New { invite: None }
             };
-            let homeserver = if testnet && homeserver == "staging" {
+            let homeserver = if testnet && homeserver == "production" {
                 "testnet".to_string()
             } else {
                 homeserver
@@ -526,7 +526,7 @@ async fn real_main() -> Result<i32> {
                         if testnet {
                             "testnet".into()
                         } else {
-                            "staging".into()
+                            "production".into()
                         }
                     });
                     let mut c = Config::new(

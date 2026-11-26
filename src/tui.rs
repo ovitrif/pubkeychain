@@ -111,7 +111,7 @@ impl App {
             list,
             input: String::new(),
             error: None,
-            homeserver: "staging".into(),
+            homeserver: "production".into(),
             testnet: false,
             id_kind: IdKind::New,
             invite: None,
@@ -159,12 +159,12 @@ impl App {
         match self.step {
             Step::Homeserver => vec![
                 (
-                    "Synonym staging",
-                    "Default for now. Test accounts; needs an invite code.",
+                    "Synonym production",
+                    "Default (homeserver.pubky.app); needs an invite code.",
                 ),
                 (
-                    "Synonym production",
-                    "homeserver.pubky.app; needs an invite code.",
+                    "Synonym staging",
+                    "Test accounts; needs an invite code.",
                 ),
                 ("Custom homeserver", "Your own homeserver, by public key."),
                 (
@@ -436,12 +436,12 @@ impl App {
             Step::AlreadySetUp | Step::Done => self.quit = true,
             Step::Homeserver => match sel {
                 0 => {
-                    self.homeserver = "staging".into();
+                    self.homeserver = "production".into();
                     self.testnet = false;
                     self.go(Step::Identity)
                 }
                 1 => {
-                    self.homeserver = "production".into();
+                    self.homeserver = "staging".into();
                     self.testnet = false;
                     self.go(Step::Identity)
                 }

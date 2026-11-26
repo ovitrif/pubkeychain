@@ -27,8 +27,8 @@ type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working'
 const STEPS: Step[] = ['welcome', 'server', 'identity', 'vault', 'password']
 
 const SERVERS = [
-  { id: 'staging', label: 'Pubky staging', hint: 'Default while pubkeychain is in testing' },
   { id: 'production', label: 'Pubky production', hint: 'homeserver.pubky.app' },
+  { id: 'staging', label: 'Pubky staging', hint: 'Test accounts and development' },
   { id: 'custom', label: 'Your own homeserver', hint: 'Paste its public key' },
   { id: 'local', label: 'This device only', hint: 'No sync; add a homeserver later' },
 ]
@@ -55,7 +55,7 @@ function Choice({ value, title, hint, icon }: { value: string; title: string; hi
 
 export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: () => void }) {
   const [step, setStep] = useState<Step>('welcome')
-  const [server, setServer] = useState('staging')
+  const [server, setServer] = useState('production')
   const [customKey, setCustomKey] = useState('')
   const [identity, setIdentity] = useState<'new' | 'phrase' | 'ring'>('ring')
   const [phrase, setPhrase] = useState('')
@@ -70,7 +70,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
   const fileRef = useRef<HTMLInputElement>(null)
 
   const offline = server === 'local'
-  const homeserver = server === 'custom' ? customKey.trim() : offline ? 'staging' : server
+  const homeserver = server === 'custom' ? customKey.trim() : offline ? 'production' : server
   const existing = identity !== 'new' || !!importFile
   const idx = STEPS.indexOf(step)
 
