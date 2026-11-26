@@ -12,7 +12,9 @@ import {
   SearchIcon,
   SettingsIcon,
   TimerIcon,
+  Trash2Icon,
   WandSparklesIcon,
+  XIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -28,11 +30,12 @@ import { EntryView } from '@/components/EntryView'
 import { EntryIcon } from '@/components/EntryIcon'
 import { Generator } from '@/components/Generator'
 import { SettingsPanel } from '@/components/SettingsPanel'
+import { TrashPanel } from '@/components/TrashPanel'
 import { api, copySecret, desktopLayout, overlayTitleBar, shell, type AppState, type EntryDetail, type EntryInfo, type EntryInput } from '@/lib/api'
 import { toggleMini } from '@/lib/window'
 import { cn } from '@/lib/utils'
 
-type View = { kind: 'all' } | { kind: 'totp' } | { kind: 'group'; path: string } | { kind: 'agents' } | { kind: 'settings' }
+type View = { kind: 'all' } | { kind: 'totp' } | { kind: 'group'; path: string } | { kind: 'trash' } | { kind: 'agents' } | { kind: 'settings' }
 
 function NavItem({ active, icon, label, count, depth = 0, onClick, testid }: {
   active: boolean
@@ -204,16 +207,20 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
   async function copy(what: 'password' | 'username' | 'code') {
     const e = detail?.uuid === selected ? detail : undefined
     if (!e) return
-    if (what === 'code') {
-      if (!e.otp) return toast('No one-time code on this entry')
-      const { code } = await api.totp(e.uuid)
-      await navigator.clipboard.writeText(code)
-      return toast('Code copied')
+    try {
+      if (what === 'code') {
+        if (!e.otp) return toast('No one-time code on this entry')
+        const { code } = await api.totp(e.uuid)
+        await copySecret(code)
+        return toast('Code copied; the clipboard clears in 30 s')
+      }
+      const value = what === 'password' ? e.password || e.fields.find((f) => f.protected)?.value : e.username
+      if (!value) return toast(`No ${what} on this entry`)
+      await (what === 'password' ? copySecret(value) : navigator.clipboard.writeText(value))
+      toast(`${what === 'password' ? 'Password' : 'Username'} copied${what === 'password' ? '; the clipboard clears in 30 s' : ''}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not copy to clipboard')
     }
-    const value = what === 'password' ? e.password || e.fields.find((f) => f.protected)?.value : e.username
-    if (!value) return toast(`No ${what} on this entry`)
-    await (what === 'password' ? copySecret(value) : navigator.clipboard.writeText(value))
-    toast(`${what === 'password' ? 'Password' : 'Username'} copied${what === 'password' ? '; the clipboard clears in 30 s' : ''}`)
   }
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
@@ -292,6 +299,9 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
           </SelectItem>
         ))}
         <SelectSeparator />
+        {((state.trash_count ?? 0) > 0 || view.kind === 'trash') && (
+          <SelectItem value="trash">Trash · {state.trash_count ?? 0}</SelectItem>
+        )}
         <SelectItem value="agents">Agents</SelectItem>
         <SelectItem value="settings">Settings</SelectItem>
       </SelectContent>
@@ -306,8 +316,8 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
       inline={mini}
       bindToEntryHost={state.bind_to_entry_host !== false}
       onEdit={() => setEditing(d)}
-      onChanged={() => { loadDetail(d.uuid); load() }}
-      onDeleted={() => { setSelected(undefined); setDetail(undefined); load() }}
+      onChanged={() => { loadDetail(d.uuid); load(); refresh() }}
+      onDeleted={() => { setSelected(undefined); setDetail(undefined); load(); refresh() }}
     />
   )
 
@@ -323,7 +333,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
           <Input
             ref={search}
             placeholder={mini ? 'Search' : `Search entries  (${mod}F)`}
-            className="pl-9"
+            className={cn('pl-9', query && 'pr-8')}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -331,9 +341,19 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
             }}
             aria-label="Search"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => { setQuery(''); search.current?.focus() }}
+              aria-label="Clear filter"
+              className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5"
+            >
+              <XIcon className="size-3.5" />
+            </button>
+          )}
         </div>
         <div className="flex items-center gap-1">
-          {state.pubky && (
+          {(state.synced || state.auto_sync) && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="ghost" size="sm" onClick={doSync} disabled={syncing} data-testid="sync">
@@ -388,11 +408,19 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
             })}
           </div>
           <div className="space-y-0.5 border-t pt-3">
+            {((state.trash_count ?? 0) > 0 || view.kind === 'trash') && (
+              <NavItem testid="nav-trash" active={view.kind === 'trash'} icon={<Trash2Icon className="size-4" />} label="Trash" count={state.trash_count ?? 0} onClick={() => setView({ kind: 'trash' })} />
+            )}
             <NavItem testid="nav-agents" active={view.kind === 'agents'} icon={<BotIcon className="size-4" />} label="Agents" onClick={() => setView({ kind: 'agents' })} />
             <NavItem testid="nav-settings" active={view.kind === 'settings'} icon={<SettingsIcon className="size-4" />} label="Settings" onClick={() => setView({ kind: 'settings' })} />
             <div className="text-muted-foreground flex items-center gap-2 px-2.5 pt-2 text-xs">
               <span className={`size-2 rounded-full ${state.agent.running ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
-              <span className="truncate">{state.pubky ? shortPubky(state.pubky) : 'local vault'}</span>
+              <span className="truncate">
+                {state.synced || state.auto_sync ? shortPubky(state.pubky) : 'Local only'}
+              </span>
+              {state.vault && state.vaults && state.vaults.length > 1 && (
+                <Badge variant="outline" className="ml-auto text-[10px]">{state.vault}</Badge>
+              )}
             </div>
           </div>
         </aside>}
@@ -465,7 +493,13 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
         ) : (
           <main className="min-w-0 flex-1 overflow-y-auto">
             {layout !== 'wide' && <div className="border-b px-3 py-2">{viewPicker}</div>}
-            {view.kind === 'agents' ? <AgentsPanel state={state} /> : <SettingsPanel state={state} refresh={refresh} />}
+            {view.kind === 'trash' ? (
+              <TrashPanel onChanged={() => { load(); refresh() }} />
+            ) : view.kind === 'agents' ? (
+              <AgentsPanel state={state} />
+            ) : (
+              <SettingsPanel state={state} refresh={refresh} />
+            )}
           </main>
         )}
       </div>

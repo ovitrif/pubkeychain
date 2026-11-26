@@ -20,10 +20,13 @@ export type AppState = {
   allow_totp?: boolean
   bind_to_entry_host?: boolean
   entries?: number
+  trash_count?: number
   last_sync?: string | null
   vault_rev?: number
   idle_lock_in_secs?: number
   can_scan_screen?: boolean
+  vault?: string
+  vaults?: string[]
 }
 
 export type EntryInfo = {
@@ -67,6 +70,8 @@ export type Version = Pick<EntryDetail, 'modified' | 'title' | 'username' | 'pas
 
 export type EntryInput = Omit<EntryDetail, 'uuid' | 'path' | 'attachments' | 'icon' | 'created' | 'modified' | 'history'> & {
   uuid?: string
+  expected_modified?: string | null
+  force?: boolean
 }
 
 export type SyncResult = { ok: boolean; message: string } | null
@@ -120,7 +125,8 @@ export const overlayTitleBar = (isTauri && navigator.userAgent.includes('Mac')) 
 
 export const api = {
   state: async () => ({ ...(await call<Omit<AppState, 'shell'>>('state')), shell }),
-  ringStart: (p: { homeserver: string; invite?: string }) => call<{ url: string; svg: string }>('setup.ring_start', p),
+  ringStart: (p: { homeserver: string; invite?: string; connect?: boolean }) =>
+    call<{ url: string; svg: string }>('setup.ring_start', p),
   ringPoll: () => call<{ status: 'pending' | 'approved' | 'failed'; pubky?: string; error?: string }>('setup.ring_poll'),
   setup: (p: {
     homeserver: string
@@ -132,9 +138,16 @@ export const api = {
     offline?: boolean
   }) =>
     call<{ pubky: string; recovery_phrase: string | null; vault_source: string; sync: string | null }>('setup.run', p),
-  unlock: (password: string) => call<{ unlocked: boolean; hosting_agent?: boolean }>('unlock', { password }),
+  connect: (p: { homeserver: string; identity: 'key' | 'phrase' | 'ring'; phrase?: string; invite?: string }) =>
+    call<{ pubky: string; sync: string }>('connect', p),
+  unlock: (password: string) => call<{ unlocked: boolean; hosting_agent?: boolean; recovered?: boolean }>('unlock', { password }),
   lock: () => call('lock'),
+  passwd: (current: string, next: string) =>
+    call<{ changed: boolean; sync: string | null; sync_error?: string | null }>('passwd', { current, new: next }),
   entries: (filter?: string) => call<{ entries: EntryInfo[]; groups: string[]; icons: Record<string, string> }>('entries', { filter }),
+  trash: () => call<{ entries: EntryInfo[]; icons: Record<string, string> }>('trash.list'),
+  trashRestore: (id: string) => call<{ uuid: string; sync: SyncResult }>('trash.restore', { id }),
+  trashDelete: (id: string) => call<{ sync: SyncResult }>('trash.delete', { id }),
   fetchIcon: (url: string) => call<{ b64: string; mime: string }>('icon.fetch', { url }),
   setIcon: (id: string, png_b64: string | null) => call<{ sync: SyncResult }>('entry.set_icon', { id, png_b64 }),
   entry: (id: string) => call<EntryDetail>('entry.get', { id }),
@@ -153,6 +166,8 @@ export const api = {
   setSetting: (key: string, value: string) => call('settings.set', { key, value }),
   audit: (limit = 200) => call<{ lines: string[] }>('audit', { limit }),
   phrase: (password: string) => call<{ phrase: string }>('identity.phrase', { password }),
+  scheduleClipboardClear: (expected_sha256: string, delay_secs = 30) =>
+    call<{ scheduled: boolean }>('clipboard.schedule_clear', { expected_sha256, delay_secs }),
 }
 
 export function fileToBase64(file: File): Promise<string> {
@@ -214,11 +229,29 @@ export function external(e: React.MouseEvent<HTMLAnchorElement>) {
   openExternal(e.currentTarget.href)
 }
 
+async function sha256Hex(value: string): Promise<string | null> {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return null
+  }
+}
+
 let clearTimer: ReturnType<typeof setTimeout> | undefined
-/** Copy a value and clear the clipboard after 30 s. */
+/** Copy a secret and clear the clipboard after 30 s (backend hash-checked so it never wipes newer copies). */
 export async function copySecret(value: string) {
   await navigator.clipboard.writeText(value)
   clearTimeout(clearTimer)
+  const hash = await sha256Hex(value)
+  if (hash) {
+    try {
+      await api.scheduleClipboardClear(hash, 30)
+      return
+    } catch {
+      // Fall back to JS timer only when backend scheduling is unavailable.
+    }
+  }
   clearTimer = setTimeout(() => {
     navigator.clipboard.writeText('').catch(() => {})
   }, 30_000)

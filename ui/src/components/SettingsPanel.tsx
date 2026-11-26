@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
-import { ImagesIcon, KeyRoundIcon, Loader2Icon } from 'lucide-react'
+import { CheckIcon, CloudIcon, CopyIcon, ImagesIcon, KeyRoundIcon, Loader2Icon, LockKeyholeIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/PasswordInput'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+import { StrengthBar } from '@/components/Brand'
 import { setThemePref, useThemePref, type ThemePref } from '@/lib/theme'
-import { api, touchId, type AppState, type TouchIdStatus } from '@/lib/api'
+import { api, copySecret, external, touchId, type AppState, type TouchIdStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fillMissingIcons } from '@/lib/icons'
 
@@ -130,6 +134,96 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
   const [err, setErr] = useState<string>()
   const [fetching, setFetching] = useState(false)
 
+  // Change master password dialog
+  const [passwdOpen, setPasswdOpen] = useState(false)
+  const [curPw, setCurPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [confirmPw, setConfirmPw] = useState('')
+  const [passwdBusy, setPasswdBusy] = useState(false)
+  const [passwdErr, setPasswdErr] = useState<string>()
+
+  // Connect offline vault to Pubky homeserver dialog
+  const [connectOpen, setConnectOpen] = useState(false)
+  const [connectServer, setConnectServer] = useState<'staging' | 'production' | 'custom'>('staging')
+  const [connectCustom, setConnectCustom] = useState('')
+  const [connectId, setConnectId] = useState<'key' | 'phrase' | 'ring'>('key')
+  const [connectPhrase, setConnectPhrase] = useState('')
+  const [connectInvite, setConnectInvite] = useState('')
+  const [connectRing, setConnectRing] = useState<{ url: string; svg: string; pubky?: string; error?: string }>()
+  const [connectBusy, setConnectBusy] = useState(false)
+  const [connectErr, setConnectErr] = useState<string>()
+
+  const connectHs = connectServer === 'custom' ? connectCustom.trim() : connectServer
+
+  useEffect(() => {
+    if (!connectOpen || connectId !== 'ring' || !connectRing || connectRing.pubky || connectRing.error) return
+    const t = setInterval(async () => {
+      try {
+        const r = await api.ringPoll()
+        if (r.status === 'approved') setConnectRing((v) => v && { ...v, pubky: r.pubky })
+        if (r.status === 'failed') setConnectRing((v) => v && { ...v, error: r.error })
+      } catch {
+        /* keep polling */
+      }
+    }, 1500)
+    return () => clearInterval(t)
+  }, [connectOpen, connectId, connectRing])
+
+  async function startConnectRing() {
+    setConnectErr(undefined)
+    try {
+      setConnectRing(await api.ringStart({ homeserver: connectHs, invite: connectInvite.trim() || undefined, connect: true }))
+    } catch (e) {
+      setConnectErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function submitConnect(e: React.FormEvent) {
+    e.preventDefault()
+    setConnectBusy(true)
+    setConnectErr(undefined)
+    try {
+      const r = await api.connect({
+        homeserver: connectHs,
+        identity: connectId,
+        phrase: connectId === 'phrase' ? connectPhrase : undefined,
+        invite: connectInvite.trim() || undefined,
+      })
+      toast.success(`Connected and synced (${r.sync})`)
+      setConnectOpen(false)
+      refresh()
+    } catch (x) {
+      setConnectErr(x instanceof Error ? x.message : String(x))
+    } finally {
+      setConnectBusy(false)
+    }
+  }
+
+  async function submitPasswd(e: React.FormEvent) {
+    e.preventDefault()
+    if (newPw.length < 8) return setPasswdErr('Choose a master password of at least 8 characters')
+    if (newPw !== confirmPw) return setPasswdErr('The new passwords differ')
+    setPasswdBusy(true)
+    setPasswdErr(undefined)
+    try {
+      const r = await api.passwd(curPw, newPw)
+      if (r.sync_error) {
+        toast.warning(`Master password changed locally, sync failed: ${r.sync_error}`)
+      } else {
+        toast.success(r.sync ? `Master password changed · ${r.sync}` : 'Master password changed')
+      }
+      setPasswdOpen(false)
+      setCurPw('')
+      setNewPw('')
+      setConfirmPw('')
+      refresh()
+    } catch (x) {
+      setPasswdErr(x instanceof Error ? x.message : String(x))
+    } finally {
+      setPasswdBusy(false)
+    }
+  }
+
   async function fetchIcons() {
     setFetching(true)
     try {
@@ -151,6 +245,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
   }
 
   const hs = state.homeserver_key ?? state.homeserver ?? ''
+  const isSynced = !!(state.synced || state.auto_sync)
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-8" data-testid="settings-panel">
       <h2 className="text-xl font-semibold">Settings</h2>
@@ -159,10 +254,28 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Identity</h3>
         <div className="divide-y rounded-xl border px-4">
           <Item title="Pubky" hint={state.identity === 'ring' ? 'Signed in with Pubky Ring' : 'Secret key on this device'}>
-            <code className="text-xs" data-testid="settings-pubky">{state.pubky ?? 'none'}</code>
+            <div className="flex items-center gap-1.5">
+              <code className="max-w-72 truncate text-xs" data-testid="settings-pubky">{state.pubky ?? 'none'}</code>
+              {state.pubky && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Copy pubky"
+                  onClick={() => navigator.clipboard.writeText(state.pubky ?? '').then(() => toast('Pubky copied'))}
+                >
+                  <CopyIcon />
+                </Button>
+              )}
+            </div>
           </Item>
-          <Item title="Homeserver" hint={state.remote_path}>
-            <span className="text-sm">{HOMESERVERS[hs] ?? <code className="text-xs">{hs.slice(0, 16)}…</code>}</span>
+          <Item title="Homeserver" hint={isSynced ? state.remote_path : 'Not syncing; vault lives on this device only'}>
+            {isSynced ? (
+              <span className="text-sm">{HOMESERVERS[hs] ?? <code className="text-xs">{hs.slice(0, 16)}…</code>}</span>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => { setConnectErr(undefined); setConnectRing(undefined); setConnectOpen(true) }} data-testid="connect-homeserver">
+                <CloudIcon />Connect…
+              </Button>
+            )}
           </Item>
           {state.identity === 'key' && (
             <Item title="Recovery phrase" hint="Restores this identity here or in Pubky Ring">
@@ -175,7 +288,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       <section className="space-y-1">
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Vault</h3>
         <div className="divide-y rounded-xl border px-4">
-          {state.synced && (
+          {isSynced && (
             <Item title="Sync" hint="After every change and every minute; offline edits merge once you're back online">
               <span className="text-muted-foreground text-sm" data-testid="settings-sync">{lastSync(state.last_sync)}</span>
             </Item>
@@ -200,6 +313,11 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             </div>
           </Item>
           <TouchIdItem />
+          <Item title="Master password" hint="Re-encrypts this vault and updates your synced copy">
+            <Button variant="outline" size="sm" onClick={() => { setPasswdErr(undefined); setPasswdOpen(true) }} data-testid="change-password">
+              <LockKeyholeIcon />Change…
+            </Button>
+          </Item>
           <Item title="Lock after inactivity" hint="Applies to this app and to agents">
             {(() => {
               const cur = String(state.unlock_ttl_secs ?? 28800)
@@ -220,7 +338,19 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             </Button>
           </Item>
           <Item title="File" hint="A standard KDBX 4 file; open it in any KeePass app">
-            <code className="text-xs">{state.vault_path}</code>
+            <div className="flex items-center gap-1.5">
+              <code className="max-w-72 truncate text-xs">{state.vault_path}</code>
+              {state.vault_path && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Copy vault path"
+                  onClick={() => navigator.clipboard.writeText(state.vault_path ?? '').then(() => toast('Path copied'))}
+                >
+                  <CopyIcon />
+                </Button>
+              )}
+            </div>
           </Item>
         </div>
       </section>
@@ -237,18 +367,30 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         </div>
       </section>
 
-      <p className="text-muted-foreground text-xs">pkc {state.version} · {state.shell} · {state.home}</p>
+      <p className="text-muted-foreground text-xs">
+        pkc {state.version} · {state.shell} · {state.vault ?? 'main'} · {state.home}
+      </p>
 
       <Dialog open={phraseOpen} onOpenChange={(o) => { setPhraseOpen(o); if (!o) { setPhrase(undefined); setPw(''); setErr(undefined) } }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Recovery phrase</DialogTitle></DialogHeader>
           {phrase ? (
-            <div className="grid grid-cols-3 gap-2">
-              {phrase.split(' ').map((w, i) => (
-                <div key={i} className="bg-muted rounded-lg px-3 py-2 font-mono text-sm">
-                  <span className="text-muted-foreground mr-2 text-xs">{i + 1}</span>{w}
-                </div>
-              ))}
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                {phrase.split(' ').map((w, i) => (
+                  <div key={i} className="bg-muted rounded-lg px-3 py-2 font-mono text-sm">
+                    <span className="text-muted-foreground mr-2 text-xs">{i + 1}</span>{w}
+                  </div>
+                ))}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => copySecret(phrase).then(() => toast('Copied; the clipboard clears in 30 s'))}
+              >
+                <CopyIcon />Copy recovery phrase
+              </Button>
             </div>
           ) : (
             <form
@@ -266,6 +408,121 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
           )}
           <DialogFooter>
             {!phrase && <Button type="submit" form="phrase-form" disabled={!pw}>Show</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={passwdOpen} onOpenChange={(o) => { setPasswdOpen(o); if (!o) { setCurPw(''); setNewPw(''); setConfirmPw(''); setPasswdErr(undefined) } }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Change master password</DialogTitle></DialogHeader>
+          <form id="passwd-form" className="space-y-3" onSubmit={submitPasswd}>
+            <div className="space-y-1.5">
+              <Label htmlFor="pw-cur">Current master password</Label>
+              <PasswordInput id="pw-cur" autoFocus autoComplete="current-password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="pw-new">New master password</Label>
+              <PasswordInput id="pw-new" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+              {newPw && <StrengthBar password={newPw} />}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="pw-confirm">Repeat new master password</Label>
+              <PasswordInput id="pw-confirm" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
+              {confirmPw && confirmPw !== newPw && <p className="text-destructive text-xs">The passwords differ</p>}
+            </div>
+            {passwdErr && <p className="text-destructive text-sm" role="alert">{passwdErr}</p>}
+          </form>
+          <DialogFooter>
+            <Button variant="ghost" type="button" onClick={() => setPasswdOpen(false)}>Cancel</Button>
+            <Button type="submit" form="passwd-form" disabled={passwdBusy || !curPw || newPw.length < 8 || newPw !== confirmPw}>
+              {passwdBusy && <Loader2Icon className="animate-spin" />}
+              Update password
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>Connect to a Pubky homeserver</DialogTitle></DialogHeader>
+          <form id="connect-form" className="space-y-4" onSubmit={submitConnect}>
+            <div className="space-y-2">
+              <Label>Homeserver</Label>
+              <RadioGroup
+                value={connectServer}
+                onValueChange={(v) => { setConnectServer(v as typeof connectServer); setConnectRing(undefined) }}
+                className="grid gap-1.5"
+              >
+                <Label htmlFor="chs-staging" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="chs-staging" value="staging" />Pubky staging</Label>
+                <Label htmlFor="chs-prod" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="chs-prod" value="production" />Pubky production</Label>
+                <Label htmlFor="chs-custom" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="chs-custom" value="custom" />Custom homeserver key</Label>
+              </RadioGroup>
+              {connectServer === 'custom' && (
+                <Input placeholder="Homeserver public key" value={connectCustom} onChange={(e) => setConnectCustom(e.target.value)} className="font-mono" />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label>Identity</Label>
+              <RadioGroup
+                value={connectId}
+                onValueChange={(v) => { setConnectId(v as typeof connectId); setConnectRing(undefined) }}
+                className="grid gap-1.5"
+              >
+                {state.identity === 'key' && (
+                  <Label htmlFor="cid-key" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="cid-key" value="key" />Use this device's identity key</Label>
+                )}
+                <Label htmlFor="cid-ring" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="cid-ring" value="ring" />Sign in with Pubky Ring</Label>
+                <Label htmlFor="cid-phrase" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="cid-phrase" value="phrase" />Restore with a 12-word recovery phrase</Label>
+              </RadioGroup>
+            </div>
+
+            {connectId === 'phrase' && (
+              <Textarea rows={2} placeholder="twelve words separated by spaces" value={connectPhrase} onChange={(e) => setConnectPhrase(e.target.value)} className="font-mono" />
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="connect-invite">Invite code <span className="text-muted-foreground">(for new accounts)</span></Label>
+              <Input id="connect-invite" placeholder="XXXX-XXXX-XXXX" value={connectInvite} onChange={(e) => setConnectInvite(e.target.value)} className="font-mono" />
+            </div>
+
+            {connectId === 'ring' && (
+              <div className="flex flex-col items-center gap-2 rounded-xl border p-4">
+                {connectRing ? (
+                  <>
+                    <img src={`data:image/svg+xml;utf8,${encodeURIComponent(connectRing.svg)}`} alt="Pubky Ring QR code" className="size-44 rounded-lg bg-white p-2" />
+                    {connectRing.pubky ? (
+                      <p className="text-primary-ink flex items-center gap-1.5 text-sm"><CheckIcon className="size-4" />Approved in Ring</p>
+                    ) : connectRing.error ? (
+                      <p className="text-destructive text-sm">{connectRing.error}</p>
+                    ) : (
+                      <p className="text-muted-foreground flex items-center gap-1.5 text-xs"><Loader2Icon className="size-3.5 animate-spin" />Scan with Pubky Ring and approve</p>
+                    )}
+                    <a href={connectRing.url} onClick={external} className="text-muted-foreground text-xs underline">Open link on this device</a>
+                  </>
+                ) : (
+                  <Button type="button" variant="outline" size="sm" onClick={startConnectRing}>Generate QR code</Button>
+                )}
+              </div>
+            )}
+
+            {connectErr && <p className="text-destructive text-sm" role="alert">{connectErr}</p>}
+          </form>
+          <DialogFooter>
+            <Button variant="ghost" type="button" onClick={() => setConnectOpen(false)}>Cancel</Button>
+            <Button
+              type="submit"
+              form="connect-form"
+              disabled={
+                connectBusy ||
+                (connectServer === 'custom' && connectCustom.trim().length <= 40) ||
+                (connectId === 'phrase' && connectPhrase.trim().split(/\s+/).length !== 12) ||
+                (connectId === 'ring' && !connectRing?.pubky)
+              }
+            >
+              {connectBusy && <Loader2Icon className="animate-spin" />}
+              Connect and sync
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

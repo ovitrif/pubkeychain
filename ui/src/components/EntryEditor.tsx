@@ -15,6 +15,7 @@ import { syncToast } from '@/components/EntryView'
 import { api, type EntryDetail, type EntryInput, type Field } from '@/lib/api'
 
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
+const RESERVED_FIELDS = new Set(['Title', 'UserName', 'Password', 'URL', 'Notes', 'otp', 'pkc.cmds', 'pkc.hosts', 'pkc.reveal'])
 
 /** A one-line field that grows to fit long or multiline values such as SSH keys. */
 function SecretInput({ value, onChange, ...props }: { value: string; onChange: (v: string) => void; id?: string; 'aria-label'?: string }) {
@@ -73,18 +74,40 @@ export function EntryEditor({
   const [icon, setIcon] = useState<string | null>()
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState<string>()
+  const [conflict, setConflict] = useState(false)
+  const expectedModified = 'modified' in initial ? initial.modified : null
   const set = <K extends keyof EntryInput>(k: K, v: EntryInput[K]) => setE((x) => ({ ...x, [k]: v }))
   const setField = (i: number, patch: Partial<Field>) =>
     set('fields', e.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)))
 
-  async function save() {
-    setBusy(true)
+  async function save(force = false) {
     setError(undefined)
+    setConflict(false)
+    const seen = new Set<string>()
+    for (const f of e.fields) {
+      const name = f.name.trim()
+      if (!name) {
+        setError('Custom field names cannot be empty')
+        return
+      }
+      if (RESERVED_FIELDS.has(name)) {
+        setError(`"${name}" is a reserved field name; use the dedicated input instead`)
+        return
+      }
+      if (seen.has(name)) {
+        setError(`Duplicate custom field "${name}"`)
+        return
+      }
+      seen.add(name)
+    }
+    setBusy(true)
     try {
       const r = await api.save({
         ...e,
         tags: list(tags),
         policy: { cmds: cmds.trim() ? list(cmds) : null, hosts: hosts.trim() ? list(hosts) : null, reveal: e.policy.reveal },
+        expected_modified: expectedModified,
+        force,
       })
       syncToast(`Saved ${e.title}`, r.sync)
       if (icon !== undefined) {
@@ -98,7 +121,9 @@ export function EntryEditor({
       }
       onSaved(r.uuid)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      const msg = err instanceof Error ? err.message : String(err)
+      setConflict(msg.includes('CONFLICT:'))
+      setError(msg.replace(/^CONFLICT:\s*/, ''))
     } finally {
       setBusy(false)
     }
@@ -106,11 +131,21 @@ export function EntryEditor({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" data-testid="editor">
+      <DialogContent
+        className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl"
+        data-testid="editor"
+        onKeyDown={(ev) => {
+          if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter' && !busy && e.title.trim()) {
+            ev.preventDefault()
+            save()
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{e.uuid ? `Edit ${initial.title}` : 'New entry'}</DialogTitle>
         </DialogHeader>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4">
+        <div className="grid gap-4 pb-2 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="title">Title</Label>
             <div className="flex gap-2">
@@ -202,12 +237,33 @@ export function EntryEditor({
                 <Input id="hosts" value={hosts} onChange={(x) => setHosts(x.target.value)} placeholder="api.github.com, *.github.com" />
               </div>
             </div>
+            <label className="flex items-center justify-between gap-3 border-t pt-3">
+              <div>
+                <p className="text-sm font-medium">Allow agents to read raw value</p>
+                <p className="text-muted-foreground text-xs">Lets <code>pkc get</code> print this entry without the master password (<code>pkc.reveal</code>)</p>
+              </div>
+              <Switch
+                checked={e.policy.reveal}
+                onCheckedChange={(v) => set('policy', { ...e.policy, reveal: v })}
+                aria-label="Allow agents to read raw value"
+              />
+            </label>
           </div>
         </div>
-        {error && <p className="text-destructive text-sm" role="alert">{error}</p>}
+        </div>
+        {error && (
+          <div className="bg-destructive/10 text-destructive flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm" role="alert">
+            <span>{error}</span>
+            {conflict && (
+              <Button variant="destructive" size="sm" onClick={() => save(true)} disabled={busy}>
+                Overwrite anyway
+              </Button>
+            )}
+          </div>
+        )}
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={busy || !e.title.trim()}>
+          <Button variant="ghost" type="button" onClick={onClose}>Cancel</Button>
+          <Button type="button" onClick={() => save(false)} disabled={busy || !e.title.trim()}>
             {busy && <Loader2Icon className="animate-spin" />}
             Save
           </Button>

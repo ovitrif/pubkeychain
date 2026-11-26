@@ -277,7 +277,16 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                 </div>
                 <input ref={fileRef} type="file" accept=".kdbx" className="hidden" data-testid="import-file" onChange={(e) => setImportFile(e.target.files?.[0])} />
                 {importFile ? (
-                  <Button variant="ghost" size="sm" onClick={() => setImportFile(undefined)}>Remove</Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setImportFile(undefined)
+                      if (fileRef.current) fileRef.current.value = ''
+                    }}
+                  >
+                    Remove
+                  </Button>
                 ) : (
                   <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>Import .kdbx</Button>
                 )}
@@ -297,13 +306,26 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               </div>
               <div className="space-y-2">
                 <Label htmlFor="pw">Master password</Label>
-                <PasswordInput id="pw" autoFocus autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <PasswordInput
+                  id="pw"
+                  autoFocus
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && canNext() && next()}
+                />
                 <StrengthBar password={password} />
               </div>
               {!existing && (
                 <div className="space-y-2">
                   <Label htmlFor="pw2">Repeat it</Label>
-                  <PasswordInput id="pw2" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+                  <PasswordInput
+                    id="pw2"
+                    autoComplete="new-password"
+                    value={confirm}
+                    onChange={(e) => setConfirm(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && canNext() && next()}
+                  />
                   {confirm && confirm !== password && <p className="text-destructive text-sm">The passwords differ</p>}
                 </div>
               )}
@@ -329,7 +351,17 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               </div>
               <div className="space-y-1">
                 <Label>Your pubky</Label>
-                <p className="bg-muted rounded-lg p-3 font-mono text-xs break-all" data-testid="pubky">{outcome.pubky}</p>
+                <div className="bg-muted flex items-center gap-2 rounded-lg p-3">
+                  <p className="flex-1 font-mono text-xs break-all" data-testid="pubky">{outcome.pubky}</p>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Copy pubky"
+                    onClick={() => navigator.clipboard.writeText(outcome.pubky).then(() => toast('Pubky copied'))}
+                  >
+                    <CopyIcon />
+                  </Button>
+                </div>
               </div>
               {outcome.recovery_phrase && (
                 <div className="space-y-3">
@@ -350,6 +382,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label="Copy recovery phrase"
                       onClick={() => copySecret(outcome.recovery_phrase ?? '').then(() => toast('Copied; the clipboard clears in 30 s'))}
                     >
                       <CopyIcon />

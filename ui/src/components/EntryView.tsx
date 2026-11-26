@@ -85,9 +85,9 @@ export function Row({
           size="icon-sm"
           aria-label={`Copy ${label}`}
           onClick={() =>
-            (secret ? copySecret(value) : navigator.clipboard.writeText(value)).then(() =>
-              toast(`${label} copied${secret ? '; the clipboard clears in 30 s' : ''}`),
-            )
+            (secret ? copySecret(value) : navigator.clipboard.writeText(value))
+              .then(() => toast(`${label} copied${secret ? '; the clipboard clears in 30 s' : ''}`))
+              .catch(() => toast.error('Could not copy to clipboard'))
           }
         >
           <CopyIcon />
@@ -182,7 +182,16 @@ export function EntryView({
                 ) : <span className="text-muted-foreground text-sm">…</span>}
               </div>
               {totp && (
-                <Button variant="ghost" size="icon-sm" aria-label="Copy code" onClick={() => navigator.clipboard.writeText(totp.code).then(() => toast('Code copied'))}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Copy code"
+                  onClick={() =>
+                    copySecret(totp.code)
+                      .then(() => toast('Code copied; the clipboard clears in 30 s'))
+                      .catch(() => toast.error('Could not copy to clipboard'))
+                  }
+                >
                   <CopyIcon />
                 </Button>
               )}
@@ -307,7 +316,7 @@ export function EntryView({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {entry.title}?</AlertDialogTitle>
-            <AlertDialogDescription>It moves to the Recycle Bin, where KeePass apps can still restore it.</AlertDialogDescription>
+            <AlertDialogDescription>It moves to Trash, where you can restore it here or in any KeePass app.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
