@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChevronDownIcon, HistoryIcon, RotateCcwIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -109,12 +110,14 @@ function VersionCard({ version, previous, current, onRestore }: { version: Versi
 /** The entry's earlier versions with what each edit changed, and a way back to any of them. */
 export function EntryHistory({ entry, open, onOpenChange, onChanged }: { entry: EntryDetail; open: boolean; onOpenChange: (o: boolean) => void; onChanged: () => void }) {
   const [versions, setVersions] = useState<Version[] | null>(null)
-  const [restoring, setRestoring] = useState<Version | null>(null)
+  const [restoring, setRestoring] = useState<{ version: Version; index: number } | null>(null)
 
   useEffect(() => {
     if (!open) return
     let live = true
-    api.history(entry.uuid).then((r) => live && setVersions(r.versions))
+    api.history(entry.uuid)
+      .then((r) => live && setVersions(r.versions))
+      .catch((e) => live && toast.error(e instanceof Error ? e.message : String(e)))
     return () => {
       live = false
     }
@@ -132,7 +135,7 @@ export function EntryHistory({ entry, open, onOpenChange, onChanged }: { entry: 
             <div className="space-y-2">
               <VersionCard version={entry} previous={versions[0]} current />
               {versions.map((v, i) => (
-                <VersionCard key={v.modified ?? i} version={v} previous={versions[i + 1]} onRestore={() => setRestoring(v)} />
+                <VersionCard key={`${v.modified ?? 'none'}-${i}`} version={v} previous={versions[i + 1]} onRestore={() => setRestoring({ version: v, index: i })} />
               ))}
             </div>
           )}
@@ -141,18 +144,22 @@ export function EntryHistory({ entry, open, onOpenChange, onChanged }: { entry: 
       <AlertDialog open={!!restoring} onOpenChange={(o) => !o && setRestoring(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Restore the version from {when(restoring?.modified ?? null)}?</AlertDialogTitle>
-            <AlertDialogDescription>Its fields replace the current ones. The current version stays in the history.</AlertDialogDescription>
+            <AlertDialogTitle>Restore the version from {when(restoring?.version.modified ?? null)}?</AlertDialogTitle>
+            <AlertDialogDescription>Its fields replace the current ones (agent policies stay unchanged). The current version stays in the history.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={async () => {
-                if (!restoring?.modified) return
-                syncToast('Version restored', (await api.restore(entry.uuid, restoring.modified)).sync)
-                setRestoring(null)
-                onOpenChange(false)
-                onChanged()
+                if (!restoring) return
+                try {
+                  syncToast('Version restored', (await api.restore(entry.uuid, restoring.version.modified, restoring.index)).sync)
+                  setRestoring(null)
+                  onOpenChange(false)
+                  onChanged()
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : String(e))
+                }
               }}
             >
               Restore

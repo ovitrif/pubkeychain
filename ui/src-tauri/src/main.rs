@@ -204,7 +204,21 @@ fn main() {
                 // AppKit opens an attached menu on any click, so the menu is attached only for a right click.
                 .on_tray_icon_event(move |tray, event| match event {
                     TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
-                        show_mini(tray.app_handle());
+                        let handle = tray.app_handle().clone();
+                        let core = handle.state::<Arc<App>>().inner().clone();
+                        tauri::async_runtime::spawn(async move {
+                            let unlocked = core
+                                .call("state", Value::Null)
+                                .await
+                                .ok()
+                                .and_then(|s| s["unlocked"].as_bool())
+                                .unwrap_or(false);
+                            if unlocked {
+                                show_mini(&handle);
+                            } else {
+                                show(&handle);
+                            }
+                        });
                     }
                     #[cfg(target_os = "macos")]
                     TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => {

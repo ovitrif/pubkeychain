@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { CheckIcon, GlobeIcon, ImageIcon, Loader2Icon, SearchIcon, Trash2Icon } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -202,7 +203,12 @@ export function IconPicker({
               onChange={async (e) => {
                 const f = e.target.files?.[0]
                 e.target.value = ''
-                if (f) pick(await imageToIcon(`data:${f.type || 'image/png'};base64,${await fileToBase64(f)}`))
+                if (!f) return
+                try {
+                  await pick(await imageToIcon(`data:${f.type || 'image/png'};base64,${await fileToBase64(f)}`))
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : String(err))
+                }
               }}
             />
             <Button variant="outline" className="w-full" onClick={() => file.current?.click()}><ImageIcon />Choose an image</Button>

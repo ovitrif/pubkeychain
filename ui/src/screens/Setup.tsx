@@ -20,7 +20,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Brand, StrengthBar } from '@/components/Brand'
-import { api, desktopLayout, external, fileToBase64 } from '@/lib/api'
+import { api, copySecret, desktopLayout, external, fileToBase64 } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working' | 'done'
@@ -350,7 +350,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => navigator.clipboard.writeText(outcome.recovery_phrase ?? '').then(() => toast('Copied'))}
+                      onClick={() => copySecret(outcome.recovery_phrase ?? '').then(() => toast('Copied; the clipboard clears in 30 s'))}
                     >
                       <CopyIcon />
                     </Button>

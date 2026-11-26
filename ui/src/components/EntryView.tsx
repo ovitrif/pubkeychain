@@ -101,11 +101,22 @@ function refFor(path: string, field?: string) {
   return field ? `${path}#${field}` : path
 }
 
+function safeUrl(raw: string): URL | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  try {
+    const u = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function EntryView({
   entry,
   iconSrc,
   inline,
-  allowTotp,
+  bindToEntryHost,
   onEdit,
   onChanged,
   onDeleted,
@@ -114,22 +125,27 @@ export function EntryView({
   iconSrc?: string | null
   /** Rendered under its list row (mini mode): grows with its content instead of filling the pane. */
   inline?: boolean
-  allowTotp: boolean
+  bindToEntryHost: boolean
   onEdit: () => void
   onChanged: () => void
   onDeleted: () => void
 }) {
-  const totp = useTotp(entry.uuid, !!entry.otp && allowTotp)
+  const totp = useTotp(entry.uuid, !!entry.otp)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const href = entry.url ? (entry.url.includes('://') ? entry.url : `https://${entry.url}`) : undefined
+  const parsedUrl = safeUrl(entry.url)
+  const href = parsedUrl?.href
   const mainSecret = entry.password ? undefined : entry.fields.find((f) => f.protected)?.name
 
   async function upload(file: File) {
-    const r = await api.attach(entry.uuid, file.name, await fileToBase64(file))
-    syncToast(`Attached ${file.name}`, r.sync)
-    onChanged()
+    try {
+      const r = await api.attach(entry.uuid, file.name, await fileToBase64(file))
+      syncToast(`Attached ${file.name}`, r.sync)
+      onChanged()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    }
   }
 
   return (
@@ -161,11 +177,9 @@ export function EntryView({
             <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 py-2 @lg:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
               <div className="text-muted-foreground text-sm">One-time code</div>
               <div className="flex items-center gap-2">
-                {allowTotp ? (
-                  totp ? (
-                    <TotpCode code={totp.code} remaining={totp.remaining} period={totp.period} />
-                  ) : <span className="text-muted-foreground text-sm">…</span>
-                ) : <span className="text-muted-foreground text-sm">disabled in settings</span>}
+                {totp ? (
+                  <TotpCode code={totp.code} remaining={totp.remaining} period={totp.period} />
+                ) : <span className="text-muted-foreground text-sm">…</span>}
               </div>
               {totp && (
                 <Button variant="ghost" size="icon-sm" aria-label="Copy code" onClick={() => navigator.clipboard.writeText(totp.code).then(() => toast('Code copied'))}>
@@ -188,7 +202,17 @@ export function EntryView({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Attachments</h3>
-            <input ref={fileRef} type="file" className="hidden" data-testid="attach-file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            <input
+              ref={fileRef}
+              type="file"
+              className="hidden"
+              data-testid="attach-file"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) upload(f)
+              }}
+            />
             <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}><PaperclipIcon />Attach</Button>
           </div>
           {entry.attachments.length === 0 && <p className="text-muted-foreground text-sm">None</p>}
@@ -197,10 +221,33 @@ export function EntryView({
               <PaperclipIcon className="text-muted-foreground size-4" />
               <span className="flex-1 truncate">{a.name}</span>
               <span className="text-muted-foreground text-xs">{a.size < 1024 ? `${a.size} B` : `${(a.size / 1024).toFixed(1)} KB`}</span>
-              <Button variant="ghost" size="icon-sm" aria-label={`Download ${a.name}`} onClick={async () => downloadBase64(a.name, (await api.attachment(entry.uuid, a.name)).b64)}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Download ${a.name}`}
+                onClick={async () => {
+                  try {
+                    await downloadBase64(a.name, (await api.attachment(entry.uuid, a.name)).b64)
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : String(e))
+                  }
+                }}
+              >
                 <DownloadIcon />
               </Button>
-              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${a.name}`} onClick={async () => { syncToast(`Removed ${a.name}`, (await api.detach(entry.uuid, a.name)).sync); onChanged() }}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Remove ${a.name}`}
+                onClick={async () => {
+                  try {
+                    syncToast(`Removed ${a.name}`, (await api.detach(entry.uuid, a.name)).sync)
+                    onChanged()
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : String(e))
+                  }
+                }}
+              >
                 <XIcon />
               </Button>
             </div>
@@ -211,13 +258,13 @@ export function EntryView({
           <h3 className="flex items-center gap-2 text-sm font-medium"><BotIcon className="text-primary-ink size-4" />Agent access</h3>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">commands: {entry.policy.cmds?.join(', ') ?? 'any'}</Badge>
-            <Badge variant="outline">hosts: {entry.policy.hosts?.join(', ') ?? (entry.url ? 'website host' : 'any')}</Badge>
+            <Badge variant="outline">hosts: {entry.policy.hosts?.join(', ') ?? (parsedUrl && bindToEntryHost ? 'website host' : 'any')}</Badge>
             <Badge variant={entry.policy.reveal ? 'destructive' : 'outline'}>{entry.policy.reveal ? 'agents may read it' : 'never shown to agents'}</Badge>
           </div>
           {(() => {
             const field = mainSecret
             const ref = refFor(entry.path, field)
-            const host = entry.policy.hosts?.find((h) => !h.includes('*')) ?? (href ? new URL(href).host : undefined)
+            const host = entry.policy.hosts?.find((h) => !h.includes('*')) ?? parsedUrl?.host
             const lines = [
               `pkc run -e ${shq(`SECRET=${ref}`)} -- ${entry.policy.cmds?.[0] ?? 'your-command'}`,
               ...(host ? [`pkc http https://${host}/… -H "Authorization: Bearer {{${ref}}}"`] : []),
@@ -267,8 +314,12 @@ export function EntryView({
             <AlertDialogAction
               variant="destructive"
               onClick={async () => {
-                syncToast(`Deleted ${entry.title}`, (await api.remove(entry.uuid)).sync)
-                onDeleted()
+                try {
+                  syncToast(`Deleted ${entry.title}`, (await api.remove(entry.uuid)).sync)
+                  onDeleted()
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : String(e))
+                }
               }}
             >
               Delete

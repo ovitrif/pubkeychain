@@ -13,7 +13,7 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [bio, setBio] = useState<TouchIdStatus>()
-  const [rememberBio, setRememberBio] = useState(true)
+  const [rememberBio, setRememberBio] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const prompted = useRef(false)
 

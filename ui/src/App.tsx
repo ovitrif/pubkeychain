@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Component, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Loader2Icon } from 'lucide-react'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -7,6 +7,31 @@ import { Setup } from '@/screens/Setup'
 import { Unlock } from '@/screens/Unlock'
 import { Vault } from '@/screens/Vault'
 import { fitWindow } from '@/lib/window'
+
+class ErrorBoundary extends Component<{ children: ReactNode }, { error?: Error }> {
+  state: { error?: Error } = {}
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="mx-auto mt-32 max-w-md space-y-3 p-6 text-center" role="alert">
+          <h1 className="text-lg font-semibold">Something went wrong</h1>
+          <p className="text-muted-foreground text-sm">{this.state.error.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ error: undefined })}
+            className="bg-primary text-primary-foreground rounded-md px-3 py-1.5 text-sm font-medium"
+          >
+            Try again
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null)
@@ -62,17 +87,19 @@ export default function App() {
   }
 
   return (
-    <TooltipProvider delayDuration={300}>
-      {overlayTitleBar && !(state?.configured && state.unlocked && !settingUp) && (
-        <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-50 h-10" />
-      )}
-      {desktopLayout && (screen === 'setup' || screen === 'unlock') ? (
-        // The compact window is the card: macOS rounds desktop windows by about 17 px.
-        <div className="bg-background app-glow glint fixed inset-0 overflow-y-auto rounded-[17px]">{body}</div>
-      ) : (
-        body
-      )}
-      <Toaster position="bottom-right" />
-    </TooltipProvider>
+    <ErrorBoundary>
+      <TooltipProvider delayDuration={300}>
+        {overlayTitleBar && !(state?.configured && state.unlocked && !settingUp) && (
+          <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-50 h-10" />
+        )}
+        {desktopLayout && (screen === 'setup' || screen === 'unlock') ? (
+          // The compact window is the card: macOS rounds desktop windows by about 17 px.
+          <div className="bg-background app-glow glint fixed inset-0 overflow-y-auto rounded-[17px]">{body}</div>
+        ) : (
+          body
+        )}
+        <Toaster position="bottom-right" />
+      </TooltipProvider>
+    </ErrorBoundary>
   )
 }

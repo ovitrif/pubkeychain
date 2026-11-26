@@ -126,7 +126,9 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
   }, [])
 
   const selectedRef = useRef<string>(undefined)
-  selectedRef.current = selected
+  useEffect(() => {
+    selectedRef.current = selected
+  }, [selected])
   useEffect(() => {
     load()
     const on = () => {
@@ -136,6 +138,16 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     window.addEventListener('pkc:icons', on)
     return () => window.removeEventListener('pkc:icons', on)
   }, [load, loadDetail])
+  // Reload entries only when vault contents actually changed (writes, reloads, pulls/merges),
+  // not on no-op periodic background syncs which would otherwise reset the idle-lock timer.
+  const prevRev = useRef<number | undefined>(state.vault_rev)
+  useEffect(() => {
+    if (state.vault_rev !== undefined && state.vault_rev !== prevRev.current) {
+      prevRev.current = state.vault_rev
+      load()
+      if (!editing && selectedRef.current) loadDetail(selectedRef.current)
+    }
+  }, [state.vault_rev, editing, load, loadDetail])
   useEffect(() => {
     loadDetail(selected)
   }, [selected, loadDetail])
@@ -292,7 +304,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
       entry={d}
       iconSrc={d.icon ? icons[d.icon] : null}
       inline={mini}
-      allowTotp={state.allow_totp !== false}
+      bindToEntryHost={state.bind_to_entry_host !== false}
       onEdit={() => setEditing(d)}
       onChanged={() => { loadDetail(d.uuid); load() }}
       onDeleted={() => { setSelected(undefined); setDetail(undefined); load() }}

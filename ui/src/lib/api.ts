@@ -21,6 +21,7 @@ export type AppState = {
   bind_to_entry_host?: boolean
   entries?: number
   last_sync?: string | null
+  vault_rev?: number
   idle_lock_in_secs?: number
   can_scan_screen?: boolean
 }
@@ -140,7 +141,7 @@ export const api = {
   save: (entry: EntryInput) => call<{ uuid: string; sync: SyncResult }>('entry.save', { entry }),
   remove: (id: string) => call<{ sync: SyncResult }>('entry.delete', { id }),
   history: (id: string) => call<{ versions: Version[] }>('entry.history', { id }),
-  restore: (id: string, modified: string) => call<{ sync: SyncResult }>('entry.restore', { id, modified }),
+  restore: (id: string, modified: string | null, index?: number) => call<{ sync: SyncResult }>('entry.restore', { id, modified, index }),
   totp: (id: string) => call<{ code: string; remaining: number; period: number }>('entry.totp', { id }),
   attachment: (id: string, name: string) => call<{ b64: string }>('attachment.get', { id, name }),
   attach: (id: string, name: string, b64: string) => call<{ sync: SyncResult }>('attachment.add', { id, name, b64 }),

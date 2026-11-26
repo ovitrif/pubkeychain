@@ -201,10 +201,18 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
           </Item>
           <TouchIdItem />
           <Item title="Lock after inactivity" hint="Applies to this app and to agents">
-            <Select value={String(state.unlock_ttl_secs ?? 28800)} onValueChange={(v) => set('unlock_ttl', v === '0' ? 'never' : `${v}s`)}>
-              <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-              <SelectContent>{TTLS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
-            </Select>
+            {(() => {
+              const cur = String(state.unlock_ttl_secs ?? 28800)
+              const opts = TTLS.some(([v]) => v === cur)
+                ? TTLS
+                : [...TTLS, [cur, `${Math.max(1, Math.round(Number(cur) / 60))} min`] as [string, string]]
+              return (
+                <Select value={cur} onValueChange={(v) => set('unlock_ttl', v === '0' ? 'never' : `${v}s`)}>
+                  <SelectTrigger className="w-36" aria-label="Lock after inactivity"><SelectValue /></SelectTrigger>
+                  <SelectContent>{opts.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+                </Select>
+              )
+            })()}
           </Item>
           <Item title="Website icons" hint="Fetch the site icon for entries that have a website and no icon">
             <Button variant="outline" size="sm" onClick={fetchIcons} disabled={fetching} data-testid="fetch-icons">

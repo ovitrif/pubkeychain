@@ -45,6 +45,15 @@ function parse(line: string) {
   return { time: Number.isFinite(t) ? new Date(t * 1000) : null, kind: kind ?? '', detail: rest.join(' ') }
 }
 
+function formatTtl(secs?: number) {
+  if (secs === undefined) return '—'
+  if (secs === 0) return 'Never'
+  if (secs % 86400 === 0) return `${secs / 86400} d`
+  if (secs % 3600 === 0) return `${secs / 3600} h`
+  if (secs % 60 === 0) return `${secs / 60} min`
+  return `${secs} s`
+}
+
 export function AgentsPanel({ state }: { state: AppState }) {
   const [lines, setLines] = useState<string[]>([])
   const load = () => api.audit(300).then((r) => setLines(r.lines.slice().reverse()))
@@ -78,7 +87,7 @@ export function AgentsPanel({ state }: { state: AppState }) {
         </div>
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">Locks after idle</p>
-          <p className="mt-1 font-medium">{state.unlock_ttl_secs === 0 ? 'Never' : `${Math.round((state.unlock_ttl_secs ?? 0) / 3600)} h`}</p>
+          <p className="mt-1 font-medium">{formatTtl(state.unlock_ttl_secs)}</p>
         </div>
         <div className="rounded-xl border p-4">
           <p className="text-muted-foreground text-xs">Entries available</p>

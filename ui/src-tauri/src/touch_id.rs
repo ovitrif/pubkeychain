@@ -6,10 +6,13 @@ use pubkeychain::{config::Config, secrets, unlock, vault};
 use zeroize::Zeroizing;
 
 fn item(cfg: &Config) -> String {
-    format!("touch-id-{}", secrets::master_password(cfg))
+    secrets::touch_id_master_password(cfg)
 }
 
 pub fn enabled() -> bool {
+    if secrets::backend() != secrets::Backend::Keychain {
+        return false;
+    }
     Config::load()
         .ok()
         .and_then(|cfg| secrets::load(&item(&cfg)).ok().flatten())
@@ -18,6 +21,9 @@ pub fn enabled() -> bool {
 
 /// Save the master password for Touch ID after checking that it opens the vault.
 pub fn enable(password: &str) -> Result<()> {
+    if secrets::backend() != secrets::Backend::Keychain {
+        bail!("Touch ID unlock requires the macOS Keychain secret backend");
+    }
     let cfg = Config::load()?;
     let creds = unlock::credentials(&cfg, Zeroizing::new(password.to_string()))?;
     vault::open_file(&cfg.vault_path, &creds).context("wrong master password")?;
@@ -30,6 +36,9 @@ pub fn disable() -> Result<()> {
 
 /// Ask for a fingerprint, then hand back the saved master password.
 pub fn password() -> Result<Zeroizing<String>> {
+    if secrets::backend() != secrets::Backend::Keychain {
+        bail!("Touch ID unlock requires the macOS Keychain secret backend");
+    }
     let cfg = Config::load()?;
     if secrets::load(&item(&cfg))?.is_none() {
         bail!("Touch ID unlock is off");
@@ -38,7 +47,9 @@ pub fn password() -> Result<Zeroizing<String>> {
     secrets::load(&item(&cfg))?.context("Touch ID unlock is off")
 }
 
-pub use platform::available;
+pub fn available() -> bool {
+    secrets::backend() == secrets::Backend::Keychain && platform::available()
+}
 
 #[cfg(target_os = "macos")]
 mod platform {
