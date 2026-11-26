@@ -222,7 +222,7 @@ async fn scenario(a: &Path, b: &Path, c: &Path, phrase: &str, master: &str) {
 
     // Leave the shared test vault tidy.
     for e in [&entry, &from_a, &from_b] {
-        ok(c, &["rm", e], None);
+        ok(c, &["rm", e, "--password-stdin"], Some(&pw));
     }
     ok(c, &["sync"], None);
 }

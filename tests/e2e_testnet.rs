@@ -335,4 +335,21 @@ async fn scenario(a: &Path, b: &Path, c: &Path) {
     let l = ok(a, &["sync"], None);
     assert!(l.contains("pulled") || l.contains("merged"), "{l}");
     assert!(ok(a, &["ls", "Ring/"], None).contains("Ring/Written"));
+
+    // Cross-device `pkc passwd` recovery (H4): Device A rotates the master password and pushes;
+    // Device B (whose local file still has the old password and no unsynced edits) locks and
+    // unlocks directly with the new password by pulling the re-keyed vault from the homeserver.
+    let new_master = "e2e-rotated-master-2";
+    ok(
+        a,
+        &["passwd", "--password-stdin"],
+        Some(&format!("{MASTER}\n{new_master}\n")),
+    );
+    ok(b, &["lock"], None);
+    ok(
+        b,
+        &["unlock", "--password-stdin", "--ttl", "10m"],
+        Some(&format!("{new_master}\n")),
+    );
+    assert!(ok(b, &["ls", "Ring/"], None).contains("Ring/Written"));
 }

@@ -188,13 +188,19 @@ fn policy_and_url_mutations_require_master_password_and_mcp_create_is_create_onl
         None,
     );
 
-    // Without master password, trying to add --revealable, change --cmds, --hosts, or --url must fail.
+    // Without master password, trying to add --revealable, change --cmds, --hosts, --url,
+    // or overwrite existing secrets (--generate, --otp, --secret-field) must fail.
     for args in [
         vec!["add", "Dev/Api", "--revealable"],
         vec!["add", "Dev/Api", "--cmds", "sh"],
         vec!["add", "Dev/Api", "--hosts", "evil.example"],
         vec!["add", "Dev/Api", "--url", "https://evil.example"],
         vec!["add", "Dev/Api", "--field", "pkc.reveal=true"],
+        vec!["add", "Dev/Api", "--generate", "20"],
+        vec!["add", "Dev/Api", "--otp", "JBSWY3DPEHPK3PXP"],
+        vec!["add", "Dev/Api", "--secret-field", "token=overwritten"],
+        vec!["add", "Dev/Api", "--field", "token=tok_policy_guard_456"],
+        vec!["rm", "Dev/Api"],
     ] {
         let out = pkc(home.path(), &args, None);
         assert!(
@@ -219,6 +225,18 @@ fn policy_and_url_mutations_require_master_password_and_mcp_create_is_create_onl
             "expected {args:?} to be rejected as reserved standard field"
         );
     }
+
+    // Overwriting an existing attachment must also require the master password.
+    let att = home.path().join("key.pem");
+    std::fs::write(&att, b"initial-key").unwrap();
+    ok(home.path(), &["attach", "Dev/Api", att.to_str().unwrap()], None);
+    let overwrite_att = pkc(home.path(), &["attach", "Dev/Api", att.to_str().unwrap()], None);
+    assert!(!overwrite_att.status.success(), "attachment overwrite without master password must fail");
+    ok(
+        home.path(),
+        &["attach", "Dev/Api", att.to_str().unwrap(), "--password-stdin"],
+        Some(&format!("{MASTER}\n")),
+    );
 
     // With the master password, policy update succeeds.
     ok(
@@ -761,4 +779,183 @@ fn multi_vault_cli_and_whitespace_secret_preservation() {
     ok(home.path(), &["vault", "remove", "work"], None);
     let list_after = ok(home.path(), &["vault", "list"], None);
     assert!(!list_after.contains("work"), "{list_after}");
+}
+
+#[test]
+fn recovery_phrase_is_encrypted_at_rest_and_survives_passwd_and_failed_setup_cleans_up() {
+    // 1. Failed setup (password too short) must not leave orphaned identity or phrase secrets.
+    let bad = HomeGuard::new();
+    let res = pkc(
+        bad.path(),
+        &["init", "--offline", "--new-identity", "--password-stdin"],
+        Some("short\n"),
+    );
+    assert!(!res.status.success());
+    assert!(
+        !bad.path().join("secrets/identity-secret").exists(),
+        "failed setup left identity-secret behind"
+    );
+    assert!(
+        !bad.path().join("secrets/recovery-phrase").exists(),
+        "failed setup left recovery-phrase behind"
+    );
+
+    // 2. Normal setup stores the recovery phrase encrypted (KDBX 4), never plaintext on disk.
+    let home = HomeGuard::new();
+    init_and_unlock(home.path());
+    let phrase = ok(
+        home.path(),
+        &["identity", "phrase", "--password-stdin"],
+        Some(&format!("{MASTER}\n")),
+    )
+    .trim()
+    .to_string();
+    assert_eq!(phrase.split_whitespace().count(), 12, "bad phrase: {phrase}");
+
+    let raw_on_disk =
+        std::fs::read_to_string(home.path().join("secrets/recovery-phrase")).unwrap();
+    assert!(
+        raw_on_disk.starts_with("pkc-phrase-kdbx:"),
+        "recovery phrase on disk must be encrypted, got: {raw_on_disk}"
+    );
+    assert!(
+        !raw_on_disk.contains(&phrase),
+        "plaintext phrase leaked into recovery-phrase file"
+    );
+
+    // 3. After `pkc passwd`, the recovery phrase is re-encrypted and opens with the new password.
+    let new_master = "rotated-master-pass-2";
+    ok(
+        home.path(),
+        &["passwd", "--password-stdin"],
+        Some(&format!("{MASTER}\n{new_master}\n")),
+    );
+    let phrase_after = ok(
+        home.path(),
+        &["identity", "phrase", "--password-stdin"],
+        Some(&format!("{new_master}\n")),
+    )
+    .trim()
+    .to_string();
+    assert_eq!(phrase_after, phrase);
+}
+
+#[tokio::test]
+async fn web_api_optimistic_concurrency_and_trash_lifecycle() {
+    let home = HomeGuard::new();
+    ok(
+        home.path(),
+        &["init", "--offline", "--new-identity", "--password-stdin"],
+        Some(&format!("{MASTER}\n")),
+    );
+    let mut child = Command::new(PKC)
+        .args(["web", "--port", "0", "--no-open", "--no-agent"])
+        .env("PKC_HOME", home.path())
+        .env("PKC_SECRET_BACKEND", "file")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn pkc web");
+
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut url = String::new();
+    for _ in 0..50 {
+        let mut line = String::new();
+        if out.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        if let Some(pos) = line.find("http://127.0.0.1:") {
+            url = line[pos..].trim().to_string();
+            break;
+        }
+    }
+    let (base, token) = url.split_once("/#token=").expect("url has #token=");
+    let base = base.to_string();
+    let token = token.to_string();
+
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let _guard = ChildGuard(child);
+    let client = reqwest::Client::new();
+
+    let call_raw = |method: &str, body: serde_json::Value| {
+        let client = client.clone();
+        let url = format!("{base}/api/{method}");
+        let token = token.clone();
+        async move {
+            client
+                .post(url)
+                .bearer_auth(&token)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .json::<serde_json::Value>()
+                .await
+                .unwrap()
+        }
+    };
+
+    assert_eq!(call_raw("unlock", json!({ "password": MASTER })).await["ok"], true);
+    let created = call_raw(
+        "entry.save",
+        json!({ "entry": { "title": "Alpha", "username": "u1", "password": "p1" } }),
+    )
+    .await;
+    assert_eq!(created["ok"], true, "{created}");
+    let uuid = created["result"]["uuid"].as_str().unwrap().to_string();
+
+    // Saving with a stale `expected_modified` must return a CONFLICT error unless `force: true`.
+    let conflict = call_raw(
+        "entry.save",
+        json!({
+            "entry": {
+                "uuid": uuid,
+                "title": "Alpha",
+                "username": "u2",
+                "password": "p1",
+                "expected_modified": "2000-01-01T00:00:00Z",
+                "force": false
+            }
+        }),
+    )
+    .await;
+    assert_eq!(conflict["ok"], false, "expected conflict: {conflict}");
+    assert!(
+        conflict["error"].as_str().unwrap_or("").contains("CONFLICT:"),
+        "{conflict}"
+    );
+
+    let forced = call_raw(
+        "entry.save",
+        json!({
+            "entry": {
+                "uuid": uuid,
+                "title": "Alpha",
+                "username": "u2",
+                "password": "p1",
+                "expected_modified": "2000-01-01T00:00:00Z",
+                "force": true
+            }
+        }),
+    )
+    .await;
+    assert_eq!(forced["ok"], true, "{forced}");
+
+    // Delete -> appears in trash -> restore -> returns to entries -> delete -> purge permanently.
+    assert_eq!(call_raw("entry.delete", json!({ "id": uuid })).await["ok"], true);
+    let trash = call_raw("trash.list", json!({})).await;
+    assert_eq!(trash["result"]["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(call_raw("trash.restore", json!({ "id": uuid })).await["ok"], true);
+    let entries = call_raw("entries", json!({})).await;
+    assert_eq!(entries["result"]["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(call_raw("entry.delete", json!({ "id": uuid })).await["ok"], true);
+    assert_eq!(call_raw("trash.delete", json!({ "id": uuid })).await["ok"], true);
+    let trash_after = call_raw("trash.list", json!({})).await;
+    assert_eq!(trash_after["result"]["entries"].as_array().unwrap().len(), 0);
 }
