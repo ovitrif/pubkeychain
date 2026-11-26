@@ -175,6 +175,8 @@ pub fn icons(db: &Database) -> std::collections::BTreeMap<String, Vec<u8>> {
 
 /// Give an entry a custom icon (PNG bytes), or remove it with `None`. Identical images share one
 /// icon, and icons nothing uses any more are dropped from the database.
+///
+/// Updates `last_modification` so sync/merge propagates the icon without polluting field history.
 pub fn set_icon(db: &mut Database, query: &str, image: Option<Vec<u8>>) -> Result<()> {
     if image.as_ref().is_some_and(|d| d.len() > 256 * 1024) {
         bail!("icons are limited to 256 KB");
@@ -184,17 +186,16 @@ pub fn set_icon(db: &mut Database, query: &str, image: Option<Vec<u8>>) -> Resul
         .as_ref()
         .and_then(|d| db.iter_all_custom_icons().find(|i| &i.data == d).map(|i| i.id()));
     let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
-    let mut err = None;
-    entry.edit_tracking(|t| match (image, existing) {
-        (None, _) => t.set_icon_none(),
-        (Some(_), Some(icon)) => err = t.set_icon_custom(icon).err(),
-        (Some(data), None) => {
-            t.set_icon_custom_new(data);
+    match (image, existing) {
+        (None, _) => entry.set_icon_none(),
+        (Some(_), Some(icon)) => {
+            entry.set_icon_custom(icon).map_err(|e| anyhow!("{e}"))?;
         }
-    });
-    if let Some(e) = err {
-        bail!("{e}");
+        (Some(data), None) => {
+            entry.set_icon_custom_new(data);
+        }
     }
+    entry.times.last_modification = Some(keepass::db::Times::now());
     let unused: Vec<_> = db
         .iter_all_custom_icons()
         .filter(|i| i.entries(true).next().is_none() && i.groups().next().is_none())
@@ -419,11 +420,29 @@ pub fn upsert(db: &mut Database, path: &str, update: EntryUpdate) -> Result<Entr
         .pop()
         .filter(|t| !t.is_empty())
         .ok_or_else(|| anyhow!("entry path needs a title"))?;
+    if title.contains('#') {
+        bail!("titles cannot contain `#`");
+    }
+    if parts.iter().any(|p| p.contains('#')) {
+        bail!("group names cannot contain `#`");
+    }
+    for (k, _, _) in &update.fields {
+        if matches!(
+            k.as_str(),
+            fields::TITLE
+                | fields::USERNAME
+                | fields::PASSWORD
+                | fields::URL
+                | fields::NOTES
+                | fields::OTP
+        ) {
+            bail!("`{k}` is a standard KeePass field; use its dedicated option instead of --field");
+        }
+    }
     let existing = find_entry(db, path)
         .ok()
         .filter(|e| entry_path(e).eq_ignore_ascii_case(path))
         .map(|e| e.id());
-    let group_id = ensure_group_path(db, &parts);
     let otp = update.otp.as_deref().map(otp_uri).transpose()?;
     let apply = |e: &mut dyn FnMut(&str, Value<String>)| {
         e(fields::TITLE, Value::unprotected(title.to_string()));
@@ -465,6 +484,7 @@ pub fn upsert(db: &mut Database, path: &str, update: EntryUpdate) -> Result<Entr
             id
         }
         None => {
+            let group_id = ensure_group_path(db, &parts);
             let mut group = db
                 .group_mut(group_id)
                 .ok_or_else(|| anyhow!("group vanished"))?;
@@ -477,7 +497,8 @@ pub fn upsert(db: &mut Database, path: &str, update: EntryUpdate) -> Result<Entr
     Ok(id)
 }
 
-/// Move an entry to the recycle bin (creating it, like KeePass), or delete it if already there.
+/// Move an entry to the recycle bin (creating it, like KeePass), updating `location_changed`
+/// so the deletion propagates across sync merges.
 pub fn remove(db: &mut Database, path: &str) -> Result<()> {
     let id = find_entry_id(db, path)?;
     let bin = match db.recycle_bin().map(|g| g.id()) {
@@ -495,14 +516,30 @@ pub fn remove(db: &mut Database, path: &str) -> Result<()> {
     };
     let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
     entry.move_to(bin).map_err(|e| anyhow!("{e}"))?;
+    let now = keepass::db::Times::now();
+    // Ensure location_changed advances strictly past any previous timestamp so merge sees the move.
+    let next = match entry.times.location_changed {
+        Some(prev) if prev >= now => prev + chrono::Duration::seconds(1),
+        _ => now,
+    };
+    entry.times.location_changed = Some(next);
     Ok(())
 }
 
 pub fn add_attachment(db: &mut Database, path: &str, name: &str, data: Vec<u8>) -> Result<()> {
     let id = find_entry_id(db, path)?;
     let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
-    entry.remove_attachment_by_name(name);
-    entry.add_attachment(name.to_string(), Value::protected(data));
+    entry.edit_tracking(|t| {
+        t.as_mut().remove_attachment_by_name(name);
+        t.as_mut()
+            .add_attachment(name.to_string(), Value::protected(data));
+        let now = keepass::db::Times::now();
+        let next = match t.times.last_modification {
+            Some(prev) if prev >= now => prev + chrono::Duration::seconds(1),
+            _ => now,
+        };
+        t.times.last_modification = Some(next);
+    });
     Ok(())
 }
 
@@ -511,6 +548,12 @@ pub fn remove_attachment(db: &mut Database, path: &str, name: &str) -> Result<()
     let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
     entry.edit_tracking(|t| {
         t.as_mut().remove_attachment_by_name(name);
+        let now = keepass::db::Times::now();
+        let next = match t.times.last_modification {
+            Some(prev) if prev >= now => prev + chrono::Duration::seconds(1),
+            _ => now,
+        };
+        t.times.last_modification = Some(next);
     });
     Ok(())
 }
@@ -692,30 +735,58 @@ pub fn entry_history(entry: &EntryRef<'_>) -> Vec<Version> {
 }
 
 /// Bring back the fields and tags of an earlier version; the current one moves into history.
-pub fn restore_version(db: &mut Database, uuid: &str, modified: &str) -> Result<EntryId> {
+///
+/// Agent policy fields (`pkc.cmds`, `pkc.hosts`, `pkc.reveal`) are preserved from the current
+/// entry so restoring an old version cannot silently loosen access controls.
+pub fn restore_version(
+    db: &mut Database,
+    uuid: &str,
+    modified: Option<&str>,
+    index: Option<usize>,
+) -> Result<EntryId> {
     let id = find_entry_id(db, uuid)?;
+    let fmt_ts = |e: &Entry| {
+        e.times
+            .last_modification
+            .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+    };
     let old = db
         .entry(id)
         .and_then(|e| {
-            e.history.as_ref().and_then(|h| {
-                h.get_entries()
-                    .iter()
-                    .find(|v| {
-                        v.times
-                            .last_modification
-                            .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
-                            .as_deref()
-                            == Some(modified)
-                    })
-                    .cloned()
-            })
+            let mut sorted: Vec<Entry> = e.history.as_ref()?.get_entries().clone();
+            sorted.sort_by_key(|a| std::cmp::Reverse(fmt_ts(a)));
+            if let Some(i) = index
+                && let Some(v) = sorted.get(i)
+                && (modified.is_none() || fmt_ts(v).as_deref() == modified)
+            {
+                return Some(v.clone());
+            }
+            let target = modified?;
+            sorted
+                .into_iter()
+                .find(|v| fmt_ts(v).as_deref() == Some(target))
         })
-        .ok_or_else(|| anyhow!("no version from {modified}"))?;
+        .ok_or_else(|| anyhow!("no matching version in history"))?;
     let mut entry = db.entry_mut(id).ok_or_else(|| anyhow!("entry vanished"))?;
     entry.edit_tracking(|t| {
+        let policies: Vec<(String, Value<String>)> = POLICY_FIELDS
+            .iter()
+            .filter_map(|&k| t.fields.get(k).map(|v| (k.to_string(), v.clone())))
+            .collect();
         t.fields = old.fields.clone();
+        for &k in &POLICY_FIELDS {
+            t.fields.remove(k);
+        }
+        for (k, v) in policies {
+            t.fields.insert(k, v);
+        }
         t.tags = old.tags.clone();
-        t.times.last_modification = Some(keepass::db::Times::now());
+        let now = keepass::db::Times::now();
+        let next = match t.times.last_modification {
+            Some(prev) if prev >= now => prev + chrono::Duration::seconds(1),
+            _ => now,
+        };
+        t.times.last_modification = Some(next);
     });
     Ok(id)
 }
@@ -873,43 +944,144 @@ pub fn save_entry(db: &mut Database, input: &EntryInput) -> Result<EntryId> {
     Ok(id)
 }
 
+fn entry_attachments(entry: &EntryRef<'_>) -> std::collections::BTreeMap<String, Vec<u8>> {
+    entry
+        .attachments_named()
+        .map(|(n, a)| (n.to_string(), a.data.get().clone()))
+        .collect()
+}
+
 /// Merge `other` into `db` (KeePass-style, newest change wins per entry, history kept).
 pub fn merge(db: &mut Database, other: &Database) -> Result<usize> {
-    // keepass 0.15 drops the older side's current version when the destination wins, and skips
-    // entries whose current versions match, leaving their histories unmerged. File every version
-    // into both sides' histories first so no edit is lost.
+    // keepass 0.15 drops the older side's current version when the destination wins, skips
+    // entries whose current versions match, errors on same-second divergence, and has a
+    // `// TODO: attachments` in `merge_entries`. Handle all four around `db.merge(&other)`.
     let mut other = other.clone();
+    let mut remote_attachments_win: Vec<(EntryId, std::collections::BTreeMap<String, Vec<u8>>)> =
+        Vec::new();
+
     let ids: Vec<EntryId> = db.iter_all_entries().map(|e| e.id()).collect();
     for id in ids {
         let (Some(mine), Some(theirs)) = (db.entry(id), other.entry(id)) else {
             continue;
         };
-        let same = mine.fields == theirs.fields && mine.tags == theirs.tags;
+        let mine_att = entry_attachments(&mine);
+        let theirs_att = entry_attachments(&theirs);
+        let same = mine.fields == theirs.fields
+            && mine.tags == theirs.tags
+            && mine.custom_icon().map(|i| i.data.clone())
+                == theirs.custom_icon().map(|i| i.data.clone())
+            && mine_att == theirs_att;
         let (m, t) = (mine.times.last_modification, theirs.times.last_modification);
-        let mut for_mine: Vec<Entry> = theirs.history.iter().flat_map(|h| h.get_entries()).cloned().collect();
-        let mut for_theirs: Vec<Entry> = mine.history.iter().flat_map(|h| h.get_entries()).cloned().collect();
-        if !same && t < m {
-            for_mine.push((*theirs).clone());
-        }
-        if !same && m < t {
-            for_theirs.push((*mine).clone());
+        let mut for_mine: Vec<Entry> = theirs
+            .history
+            .iter()
+            .flat_map(|h| h.get_entries())
+            .cloned()
+            .collect();
+        let mut for_theirs: Vec<Entry> = mine
+            .history
+            .iter()
+            .flat_map(|h| h.get_entries())
+            .cloned()
+            .collect();
+        let mut bump_mine_ts = false;
+        if !same {
+            if t < m {
+                for_mine.push((*theirs).clone());
+            } else if m < t {
+                for_theirs.push((*mine).clone());
+                if mine_att != theirs_att {
+                    remote_attachments_win.push((id, theirs_att));
+                }
+            } else {
+                // Same 1-second timestamp with different contents: keep `mine` as current,
+                // preserve `theirs` in history, and advance `mine`'s timestamp by 1s so
+                // keepass::Database::merge never aborts with EntryModificationTimeNotUpdated.
+                for_mine.push((*theirs).clone());
+                bump_mine_ts = true;
+            }
         }
         if let Some(mut e) = db.entry_mut(id) {
             add_versions(&mut e, for_mine);
+            if bump_mine_ts {
+                let next = m
+                    .unwrap_or_else(keepass::db::Times::now)
+                    + chrono::Duration::seconds(1);
+                e.times.last_modification = Some(next);
+            }
         }
         if let Some(mut e) = other.entry_mut(id) {
             add_versions(&mut e, for_theirs);
         }
     }
+
+    // If both databases created separate Recycle Bins offline, unify entries moved into `other`'s
+    // recycle bin into `db`'s recycle bin after merge.
+    let other_bin = other.recycle_bin().map(|g| g.id());
+    let my_bin = db.recycle_bin().map(|g| g.id());
     let log = db.merge(&other).map_err(|e| anyhow!("merge failed: {e}"))?;
+
+    for (id, atts) in remote_attachments_win {
+        if let Some(mut entry) = db.entry_mut(id) {
+            let existing_names: Vec<String> = entry
+                .as_ref()
+                .attachments_named()
+                .map(|(n, _)| n.to_string())
+                .collect();
+            for n in existing_names {
+                entry.remove_attachment_by_name(&n);
+            }
+            for (n, data) in atts {
+                entry.add_attachment(n, Value::protected(data));
+            }
+        }
+    }
+
+    if let (Some(ob), Some(mb)) = (other_bin, my_bin)
+        && ob != mb
+    {
+        let moved_ids: Vec<EntryId> = db
+            .group(ob)
+            .map(|g| g.entries().map(|e| e.id()).collect())
+            .unwrap_or_default();
+        for eid in moved_ids {
+            if let Some(mut e) = db.entry_mut(eid) {
+                let _ = e.move_to(mb);
+            }
+        }
+        if let Some(g) = db.group_mut(ob)
+            && g.as_ref().entries().next().is_none()
+            && g.as_ref().groups().next().is_none()
+        {
+            g.remove();
+        }
+    } else if my_bin.is_none()
+        && let Some(ob) = other_bin
+        && db.group(ob).is_some()
+    {
+        db.meta.recyclebin_enabled = Some(true);
+        db.meta.recyclebin_uuid = Some(ob.uuid());
+    }
+
     Ok(log.events.len())
 }
 
 /// Add the versions an entry's history lacks, keeping it ordered newest first like KeePass does.
 fn add_versions(entry: &mut Entry, versions: Vec<Entry>) {
-    let mut all: Vec<Entry> = entry.history.iter().flat_map(|h| h.get_entries()).cloned().collect();
+    let mut all: Vec<Entry> = entry
+        .history
+        .iter()
+        .flat_map(|h| h.get_entries())
+        .cloned()
+        .collect();
     for v in versions {
-        if !all.iter().any(|h| h.times.last_modification == v.times.last_modification) {
+        let dup = all.iter().any(|h| {
+            h.times.last_modification == v.times.last_modification
+                && h.fields == v.fields
+                && h.tags == v.tags
+        });
+        if !dup {
             all.push(v);
         }
     }
@@ -1005,9 +1177,102 @@ mod tests {
         let first = entry_history(&find_entry(&db, &uuid).unwrap())[0].modified.clone().unwrap();
         tick();
 
-        restore_version(&mut db, &uuid, &first).unwrap();
+        restore_version(&mut db, &uuid, Some(&first), None).unwrap();
         let (now, old) = passwords(&db, &uuid);
         assert_eq!(now, "one");
         assert_eq!(old, ["two", "one"]);
+    }
+
+    #[test]
+    fn restore_preserves_current_policies_and_supports_index() {
+        let mut db = Database::new();
+        let mut input = EntryInput {
+            group: "Dev".into(),
+            title: "API".into(),
+            password: "v1".into(),
+            policy: Policy {
+                cmds: None,
+                hosts: None,
+                reveal: true,
+            },
+            ..Default::default()
+        };
+        let uuid = save_entry(&mut db, &input).unwrap().uuid().to_string();
+        tick();
+        input.uuid = Some(uuid.clone());
+        input.password = "v2".into();
+        input.policy = Policy {
+            cmds: Some(vec!["gh".into()]),
+            hosts: Some(vec!["api.github.com".into()]),
+            reveal: false,
+        };
+        save_entry(&mut db, &input).unwrap();
+
+        restore_version(&mut db, &uuid, None, Some(0)).unwrap();
+        let e = find_entry(&db, &uuid).unwrap();
+        assert_eq!(e.get(fields::PASSWORD), Some("v1"));
+        assert!(!policy_flag(&e, POLICY_REVEAL));
+        assert_eq!(policy_list(&e, POLICY_CMDS), Some(vec!["gh".to_string()]));
+        assert_eq!(
+            policy_list(&e, POLICY_HOSTS),
+            Some(vec!["api.github.com".to_string()])
+        );
+    }
+
+    #[test]
+    fn merge_propagates_deletions_attachments_and_same_second_edits() {
+        let creds = Credentials::password("test-pass");
+        let mut a = Database::new();
+        let input = EntryInput {
+            group: "Dev".into(),
+            title: "GitHub".into(),
+            password: "one".into(),
+            ..Default::default()
+        };
+        let uuid = save_entry(&mut a, &input).unwrap().uuid().to_string();
+        let del_id = save_entry(
+            &mut a,
+            &EntryInput {
+                group: "Dev".into(),
+                title: "DeleteMe".into(),
+                password: "gone".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .uuid()
+        .to_string();
+        let mut b = open_bytes(&save_bytes(&mut a, &creds).unwrap(), &creds).unwrap();
+
+        // Same-second concurrent edits must merge cleanly without EntryModificationTimeNotUpdated.
+        edit(&mut a, &uuid, "same-sec-a");
+        edit(&mut b, &uuid, "same-sec-b");
+        // Attachment added on B and entry deleted on B.
+        add_attachment(&mut b, &uuid, "id.pub", b"ssh-ed25519 AAAA".to_vec()).unwrap();
+        remove(&mut b, &del_id).unwrap();
+
+        merge(&mut a, &b).unwrap();
+        let e = find_entry(&a, &uuid).unwrap();
+        assert_eq!(
+            e.attachment_by_name("id.pub").map(|a| a.data.get().clone()),
+            Some(b"ssh-ed25519 AAAA".to_vec())
+        );
+        assert!(find_entry(&a, &del_id).is_err(), "deleted entry resurrected after merge");
+    }
+
+    #[test]
+    fn set_icon_does_not_pollute_history() {
+        let mut db = Database::new();
+        let input = EntryInput {
+            group: "Dev".into(),
+            title: "GitHub".into(),
+            password: "one".into(),
+            ..Default::default()
+        };
+        let uuid = save_entry(&mut db, &input).unwrap().uuid().to_string();
+        set_icon(&mut db, &uuid, Some(vec![0x89, b'P', b'N', b'G'])).unwrap();
+        let e = find_entry(&db, &uuid).unwrap();
+        assert!(entry_history(&e).is_empty());
+        assert!(e.custom_icon().is_some());
     }
 }

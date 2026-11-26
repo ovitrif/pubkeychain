@@ -104,51 +104,93 @@ pub async fn sync(
     db: &mut Database,
     creds: &Credentials,
 ) -> Result<SyncOutcome> {
+    let (outcome, _) = sync_with_hash(cfg, session, db, creds).await?;
+    Ok(outcome)
+}
+
+/// Like [`sync`], also returning the SHA-256 hex digest of the exact vault bytes represented by `db`.
+pub(crate) async fn sync_with_hash(
+    cfg: &Config,
+    session: &PubkySession,
+    db: &mut Database,
+    creds: &Credentials,
+) -> Result<(SyncOutcome, String)> {
     let path = cfg.remote_path()?;
-    let mut state = SyncState::load(cfg)?;
-    let local_bytes = std::fs::read(&cfg.vault_path)
-        .with_context(|| format!("read {}", cfg.vault_path.display()))?;
-    let local_hash = vault::sha256_hex(&local_bytes);
+    // Pull over the network before taking the local file lock so slow networks do not block
+    // local reads/writes.
     let remote = pull_bytes(session, path).await?;
 
-    let outcome = match remote {
-        None => {
-            push_bytes(session, path, local_bytes).await?;
-            state.base_hash = Some(local_hash);
-            SyncOutcome::Pushed
-        }
-        Some(remote_bytes) => {
-            let remote_hash = vault::sha256_hex(&remote_bytes);
-            let remote_changed = state.base_hash.as_deref() != Some(remote_hash.as_str());
-            let local_changed = state.base_hash.as_deref() != Some(local_hash.as_str());
-            if remote_hash == local_hash {
-                state.base_hash = Some(local_hash);
-                SyncOutcome::UpToDate
-            } else if !remote_changed {
-                push_bytes(session, path, local_bytes).await?;
-                state.base_hash = Some(local_hash);
-                SyncOutcome::Pushed
-            } else if !local_changed {
-                *db = vault::open_bytes(&remote_bytes, creds)
-                    .context("the homeserver copy does not open with this master password")?;
-                config::write_private(&cfg.vault_path, &remote_bytes)?;
-                state.base_hash = Some(remote_hash);
-                SyncOutcome::Pulled
-            } else {
-                let remote_db = vault::open_bytes(&remote_bytes, creds)
-                    .context("the homeserver copy does not open with this master password")?;
-                let changes = vault::merge(db, &remote_db)?;
-                let merged = vault::save_bytes(db, creds)?;
-                config::write_private(&cfg.vault_path, &merged)?;
-                push_bytes(session, path, merged.clone()).await?;
-                state.base_hash = Some(vault::sha256_hex(&merged));
-                SyncOutcome::Merged { changes }
+    let lock_path = cfg.vault_file("vault.lock")?;
+    let (local_bytes, local_hash, mut state, local_changed, remote_changed, remote_hash, push_payload) = {
+        let _lock = config::FileLock::acquire(&lock_path)?;
+        let state = SyncState::load(cfg)?;
+        let local_bytes = std::fs::read(&cfg.vault_path)
+            .with_context(|| format!("read {}", cfg.vault_path.display()))?;
+        let local_hash = vault::sha256_hex(&local_bytes);
+        match &remote {
+            None => (local_bytes.clone(), local_hash, state, true, false, None, Some(local_bytes)),
+            Some(remote_bytes) => {
+                let remote_hash = vault::sha256_hex(remote_bytes);
+                let remote_changed = state.base_hash.as_deref() != Some(remote_hash.as_str());
+                let local_changed = state.base_hash.as_deref() != Some(local_hash.as_str());
+                if remote_hash == local_hash {
+                    if let Ok(disk_db) = vault::open_bytes(&local_bytes, creds) {
+                        *db = disk_db;
+                    }
+                    (local_bytes, local_hash, state, false, false, Some(remote_hash), None)
+                } else if !remote_changed {
+                    if let Ok(disk_db) = vault::open_bytes(&local_bytes, creds) {
+                        *db = disk_db;
+                    }
+                    (local_bytes.clone(), local_hash, state, true, false, Some(remote_hash), Some(local_bytes))
+                } else if !local_changed {
+                    let remote_db = vault::open_bytes(remote_bytes, creds)
+                        .context("the homeserver copy does not open with this master password")?;
+                    *db = remote_db;
+                    config::write_private(&cfg.vault_path, remote_bytes)?;
+                    (local_bytes, local_hash, state, false, true, Some(remote_hash), None)
+                } else {
+                    let mut disk_db = vault::open_bytes(&local_bytes, creds)
+                        .context("cannot open local vault for merge")?;
+                    let remote_db = vault::open_bytes(remote_bytes, creds)
+                        .context("the homeserver copy does not open with this master password")?;
+                    let changes = vault::merge(&mut disk_db, &remote_db)?;
+                    let merged = vault::save_bytes(&mut disk_db, creds)?;
+                    config::write_private(&cfg.vault_path, &merged)?;
+                    *db = disk_db;
+                    let merged_hash = vault::sha256_hex(&merged);
+                    drop(_lock);
+                    push_bytes(session, path, merged).await?;
+                    let _lock2 = config::FileLock::acquire(&lock_path)?;
+                    let mut st = state;
+                    st.base_hash = Some(merged_hash.clone());
+                    st.last_sync_unix = Some(now());
+                    st.save(cfg)?;
+                    return Ok((SyncOutcome::Merged { changes }, merged_hash));
+                }
             }
         }
     };
+
+    let (outcome, synced_hash) = if let Some(payload) = push_payload {
+        push_bytes(session, path, payload).await?;
+        let _lock = config::FileLock::acquire(&lock_path)?;
+        state.base_hash = Some(local_hash.clone());
+        (SyncOutcome::Pushed, local_hash)
+    } else if remote_changed && !local_changed {
+        let _lock = config::FileLock::acquire(&lock_path)?;
+        let rh = remote_hash.unwrap_or_else(|| local_hash.clone());
+        state.base_hash = Some(rh.clone());
+        (SyncOutcome::Pulled, rh)
+    } else {
+        let _lock = config::FileLock::acquire(&lock_path)?;
+        state.base_hash = Some(local_hash.clone());
+        let _ = local_bytes;
+        (SyncOutcome::UpToDate, local_hash)
+    };
     state.last_sync_unix = Some(now());
     state.save(cfg)?;
-    Ok(outcome)
+    Ok((outcome, synced_hash))
 }
 
 /// Fetch the homeserver copy into the local vault path (fresh device / restore).

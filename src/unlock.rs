@@ -60,6 +60,13 @@ pub fn spawn_daemon(cfg: &Config, password: &str, ttl: Duration) -> Result<()> {
     )?;
     let exe = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(exe);
+    // Strip loader/hook variables so a caller triggering auto-unlock cannot poison the daemon.
+    for (k, _) in std::env::vars_os() {
+        let s = k.to_string_lossy();
+        if crate::daemon::is_loader_env_var(&s) {
+            cmd.env_remove(&k);
+        }
+    }
     cmd.arg("--vault")
         .arg(&cfg.vault)
         .arg("daemon")
@@ -116,13 +123,16 @@ pub fn parse_duration(s: &str) -> Result<Duration> {
     }
     let (num, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
     let n: u64 = num.parse().with_context(|| format!("bad duration `{s}`"))?;
-    let secs = match unit {
-        "" | "s" => n,
-        "m" => n * 60,
-        "h" => n * 3600,
-        "d" => n * 86400,
+    let mult: u64 = match unit {
+        "" | "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86400,
         _ => bail!("bad duration unit in `{s}` (use s, m, h, d, or `never`)"),
     };
+    let secs = n
+        .checked_mul(mult)
+        .ok_or_else(|| anyhow!("duration `{s}` is too large"))?;
     Ok(Duration::from_secs(secs))
 }
 

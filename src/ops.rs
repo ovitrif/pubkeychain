@@ -1,7 +1,10 @@
 //! Agent-facing operations that use secrets without printing them.
+//!
+//! `run` and `http` execute inside the unlocked vault's daemon so raw secret values never cross
+//! the Unix socket and child processes never inherit an untrusted agent environment.
 
 use std::collections::BTreeMap;
-use std::process::Stdio;
+use std::io::IsTerminal;
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine as _;
@@ -11,9 +14,8 @@ use zeroize::Zeroizing;
 use crate::config::Config;
 use crate::proto::{Purpose, Request, Response};
 use crate::{daemon, unlock};
-use crate::redact::Redactor;
 
-/// Resolve references through each vault's agent; `Work:Dev/GitHub` goes to the `Work` vault.
+/// Resolve references through each vault's agent (`totp` and `reveal` only).
 pub async fn resolve(refs: &[String], purpose: Purpose) -> Result<Vec<Zeroizing<Vec<u8>>>> {
     if refs.is_empty() {
         return Ok(Vec::new());
@@ -110,7 +112,10 @@ pub fn placeholders(s: &str) -> Vec<String> {
     out
 }
 
-fn substitute(s: &str, map: &BTreeMap<String, Zeroizing<Vec<u8>>>) -> Result<Zeroizing<String>> {
+pub(crate) fn substitute(
+    s: &str,
+    map: &BTreeMap<String, Zeroizing<Vec<u8>>>,
+) -> Result<Zeroizing<String>> {
     let mut out = Zeroizing::new(String::new());
     let mut rest = s;
     while let Some(start) = rest.find("{{") {
@@ -131,6 +136,108 @@ fn substitute(s: &str, map: &BTreeMap<String, Zeroizing<Vec<u8>>>) -> Result<Zer
     Ok(out)
 }
 
+/// Replace `{{...}}` placeholders with a safe alphanumeric token and ensure no placeholder sits
+/// inside the URL scheme, credentials, host or port.
+pub(crate) fn validate_http_url(template: &str) -> Result<url::Url> {
+    let Some((scheme, after_scheme)) = template.split_once("://") else {
+        bail!("invalid URL {template}");
+    };
+    if scheme.contains("{{") || scheme.contains("}}") {
+        bail!("placeholders are not allowed in the URL scheme");
+    }
+    let authority_end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..authority_end];
+    if authority.contains("{{") || authority.contains("}}") {
+        bail!("placeholders are not allowed in the URL host, port or credentials");
+    }
+    let mut scrubbed = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        scrubbed.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            scrubbed.push_str(&rest[start..]);
+            rest = "";
+            break;
+        };
+        scrubbed.push_str("PKCPH");
+        rest = &after[end + 2..];
+    }
+    scrubbed.push_str(rest);
+    let url = url::Url::parse(&scrubbed).with_context(|| format!("invalid URL {template}"))?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow!("URL has no host"))?;
+    let allowed_scheme = match url.scheme() {
+        "https" => true,
+        "http" => matches!(host, "localhost" | "127.0.0.1" | "[::1]"),
+        other => bail!("refusing unsupported URL scheme `{other}`"),
+    };
+    if !allowed_scheme {
+        bail!("refusing to send secrets over plain HTTP to {host}");
+    }
+    Ok(url)
+}
+
+/// Confirm that substituting secret values did not alter the URL's scheme, host, port or userinfo.
+pub(crate) fn verify_final_http_url(expected: &url::Url, actual_str: &str) -> Result<url::Url> {
+    let actual = url::Url::parse(actual_str).context("substituted URL is invalid")?;
+    if actual.scheme() != expected.scheme()
+        || actual.host_str() != expected.host_str()
+        || actual.port_or_known_default() != expected.port_or_known_default()
+        || actual.username() != expected.username()
+        || actual.password() != expected.password()
+    {
+        bail!("secret substitution attempted to alter the request target");
+    }
+    Ok(actual)
+}
+
+/// Pick the single vault that owns all `refs` and strip its `Vault:` prefix from each reference.
+fn resolve_single_vault(cfg: &Config, refs: &[String]) -> Result<(Config, BTreeMap<String, String>)> {
+    let mut chosen: Option<String> = None;
+    let mut stripped = BTreeMap::new();
+    for raw in refs {
+        let (vault, rest) = cfg.split_ref(raw);
+        let target = vault.unwrap_or_else(|| cfg.vault.clone());
+        match &chosen {
+            Some(prev) if prev != &target => {
+                bail!("all secrets in one `pkc run` or `pkc http` call must belong to the same vault (`{prev}` vs `{target}`)");
+            }
+            None => chosen = Some(target),
+            _ => {}
+        }
+        stripped.insert(raw.clone(), rest.to_string());
+    }
+    let vc = match chosen {
+        Some(v) => cfg.for_vault(&v)?,
+        None => cfg.clone(),
+    };
+    Ok((vc, stripped))
+}
+
+fn rewrite_placeholders(s: &str, stripped: &BTreeMap<String, String>) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let key = after[..end].trim();
+        out.push_str("{{");
+        out.push_str(stripped.get(key).map(String::as_str).unwrap_or(key));
+        out.push_str("}}");
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub struct RunSpec {
     /// `NAME=ref` pairs injected as environment variables.
     pub env: Vec<(String, String)>,
@@ -139,103 +246,94 @@ pub struct RunSpec {
     pub argv: Vec<String>,
 }
 
-/// Run a command with secrets injected; stdout/stderr are redacted. Returns the exit code.
+/// Run a command inside the vault daemon with secrets injected and stdout/stderr redacted.
 pub async fn run(spec: RunSpec) -> Result<i32> {
-    let program = spec
-        .argv
-        .first()
-        .ok_or_else(|| anyhow!("missing command after `--`"))?
-        .clone();
+    if spec.argv.is_empty() {
+        bail!("missing command after `--`");
+    }
     let mut refs: Vec<String> = spec.env.iter().map(|(_, r)| r.clone()).collect();
     if let Some(s) = &spec.stdin {
         refs.push(s.clone());
     }
-    for a in &spec.argv {
+    for a in &spec.argv[1..] {
         for p in placeholders(a) {
             if !refs.contains(&p) {
                 refs.push(p);
             }
         }
     }
-    let values = resolve(
-        &refs,
-        Purpose::Run {
-            program: program.clone(),
-        },
-    )
-    .await?;
-    let map: BTreeMap<String, Zeroizing<Vec<u8>>> = refs.iter().cloned().zip(values).collect();
+    // If no secret is referenced, run locally without touching the agent daemon.
+    if refs.is_empty() {
+        let status = tokio::process::Command::new(&spec.argv[0])
+            .args(&spec.argv[1..])
+            .status()
+            .await
+            .with_context(|| format!("cannot start `{}`", spec.argv[0]))?;
+        return Ok(status.code().unwrap_or(1));
+    }
+    let cfg = Config::load()?;
+    let (vc, stripped) = resolve_single_vault(&cfg, &refs)?;
+    unlock::ensure_unlocked(&vc).await?;
 
-    let mut args = Vec::new();
-    for a in &spec.argv[1..] {
-        args.push(substitute(a, &map)?);
-    }
-    let mut cmd = tokio::process::Command::new(&program);
-    cmd.args(args.iter().map(|a| a.as_str()));
-    for (name, r) in &spec.env {
-        let v = &map[r];
-        let s = std::str::from_utf8(v).with_context(|| format!("{r} is not UTF-8; use --stdin"))?;
-        cmd.env(name, s);
-    }
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.stdin(if spec.stdin.is_some() {
-        Stdio::piped()
+    let env = spec
+        .env
+        .into_iter()
+        .map(|(k, r)| (k, stripped.get(&r).cloned().unwrap_or(r)))
+        .collect();
+    let stdin_ref = spec
+        .stdin
+        .map(|r| stripped.get(&r).cloned().unwrap_or(r));
+    let stdin_b64 = if stdin_ref.is_none() && !std::io::stdin().is_terminal() {
+        let mut buf = Vec::new();
+        let mut stdin = tokio::io::stdin();
+        let mut limited = (&mut stdin).take(10 * 1024 * 1024 + 1);
+        limited.read_to_end(&mut buf).await?;
+        if buf.len() > 10 * 1024 * 1024 {
+            bail!("piped stdin exceeds 10 MiB limit");
+        }
+        (!buf.is_empty()).then(|| base64::engine::general_purpose::STANDARD.encode(buf))
     } else {
-        Stdio::inherit()
-    });
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("cannot start `{program}`"))?;
-
-    if let Some(r) = &spec.stdin {
-        let mut stdin = child.stdin.take().expect("piped stdin");
-        let data = map[r].clone();
-        tokio::spawn(async move {
-            let _ = stdin.write_all(&data).await;
-            let _ = stdin.shutdown().await;
-        });
-    }
-
-    let secrets: Vec<Vec<u8>> = map.values().map(|v| v.to_vec()).collect();
-    let pump = |mut src: Box<dyn tokio::io::AsyncRead + Unpin + Send>,
-                to_stderr: bool,
-                secrets: Vec<Vec<u8>>| {
-        tokio::spawn(async move {
-            let mut red = Redactor::new(secrets.iter().map(Vec::as_slice));
-            let mut buf = vec![0u8; 8192];
-            let mut out: Box<dyn tokio::io::AsyncWrite + Unpin + Send> = if to_stderr {
-                Box::new(tokio::io::stderr())
-            } else {
-                Box::new(tokio::io::stdout())
-            };
-            loop {
-                match src.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        let chunk = red.feed(&buf[..n]);
-                        let _ = out.write_all(&chunk).await;
-                        let _ = out.flush().await;
-                    }
-                }
-            }
-            let _ = out.write_all(&red.finish()).await;
-            let _ = out.flush().await;
-        })
+        None
     };
-    let so = pump(
-        Box::new(child.stdout.take().expect("stdout")),
-        false,
-        secrets.clone(),
-    );
-    let se = pump(
-        Box::new(child.stderr.take().expect("stderr")),
-        true,
-        secrets,
-    );
-    let status = child.wait().await?;
-    let _ = so.await;
-    let _ = se.await;
-    Ok(status.code().unwrap_or(1))
+    let mut argv = Vec::with_capacity(spec.argv.len());
+    argv.push(spec.argv[0].clone());
+    for a in &spec.argv[1..] {
+        argv.push(rewrite_placeholders(a, &stripped));
+    }
+    let cwd = std::env::current_dir()
+        .ok()
+        .map(|p| p.to_string_lossy().to_string());
+
+    let req = Request::Run {
+        env,
+        stdin_ref,
+        stdin_b64,
+        argv,
+        cwd,
+    };
+    match daemon::request_to(&vc, &req).await? {
+        Response::RunResult {
+            exit_code,
+            stdout_b64,
+            stderr_b64,
+        } => {
+            let so = base64::engine::general_purpose::STANDARD.decode(stdout_b64)?;
+            let se = base64::engine::general_purpose::STANDARD.decode(stderr_b64)?;
+            if !so.is_empty() {
+                let mut stdout = tokio::io::stdout();
+                stdout.write_all(&so).await?;
+                stdout.flush().await?;
+            }
+            if !se.is_empty() {
+                let mut stderr = tokio::io::stderr();
+                stderr.write_all(&se).await?;
+                stderr.flush().await?;
+            }
+            Ok(exit_code)
+        }
+        Response::Error { message } => bail!(message),
+        other => bail!("unexpected agent response: {other:?}"),
+    }
 }
 
 pub struct HttpSpec {
@@ -246,18 +344,10 @@ pub struct HttpSpec {
     pub include_headers: bool,
 }
 
-/// Make an HTTP request with `{{ref}}` placeholders in URL, headers and body.
+/// Make an HTTPS request inside the vault daemon with `{{ref}}` placeholders in URL, headers and body.
 pub async fn http(spec: HttpSpec) -> Result<i32> {
-    let url_probe = url::Url::parse(&spec.url.replace("{{", "").replace("}}", ""))
-        .or_else(|_| url::Url::parse(&spec.url))
-        .with_context(|| format!("invalid URL {}", spec.url))?;
-    let host = url_probe
-        .host_str()
-        .ok_or_else(|| anyhow!("URL has no host"))?
-        .to_string();
-    if url_probe.scheme() != "https" && host != "localhost" && host != "127.0.0.1" {
-        bail!("refusing to send secrets over plain HTTP to {host}");
-    }
+    validate_http_url(&spec.url)?;
+    let cfg = Config::load()?;
     let mut refs = placeholders(&spec.url);
     for h in &spec.headers {
         refs.extend(placeholders(h));
@@ -265,47 +355,44 @@ pub async fn http(spec: HttpSpec) -> Result<i32> {
     if let Some(b) = &spec.body {
         refs.extend(placeholders(b));
     }
+    refs.sort();
     refs.dedup();
-    let values = resolve(&refs, Purpose::Http { host: host.clone() }).await?;
-    let map: BTreeMap<String, Zeroizing<Vec<u8>>> = refs.iter().cloned().zip(values).collect();
+    let (vc, stripped) = resolve_single_vault(&cfg, &refs)?;
+    unlock::ensure_unlocked(&vc).await?;
 
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("pkc/", env!("CARGO_PKG_VERSION")))
-        .build()?;
-    let method = reqwest::Method::from_bytes(spec.method.to_uppercase().as_bytes())?;
-    let url = substitute(&spec.url, &map)?;
-    let mut req = client.request(method, url.as_str());
-    for h in &spec.headers {
-        let h = substitute(h, &map)?;
-        let (k, v) = h
-            .split_once(':')
-            .ok_or_else(|| anyhow!("header must be `Name: value`"))?;
-        req = req.header(k.trim(), v.trim());
-    }
-    if let Some(b) = &spec.body {
-        req = req.body(substitute(b, &map)?.to_string());
-    }
-    let resp = req.send().await?;
-    let status = resp.status();
-    let mut red = Redactor::new(map.values().map(|v| v.as_slice()));
-    let mut out = Vec::new();
-    if spec.include_headers {
-        out.extend_from_slice(format!("HTTP {status}\n").as_bytes());
-        for (k, v) in resp.headers() {
-            out.extend_from_slice(
-                format!("{k}: {}\n", v.to_str().unwrap_or("<binary>")).as_bytes(),
-            );
+    let req = Request::Http {
+        method: spec.method,
+        url: rewrite_placeholders(&spec.url, &stripped),
+        headers: spec
+            .headers
+            .iter()
+            .map(|h| rewrite_placeholders(h, &stripped))
+            .collect(),
+        body: spec.body.as_deref().map(|b| rewrite_placeholders(b, &stripped)),
+        include_headers: spec.include_headers,
+    };
+    match daemon::request_to(&vc, &req).await? {
+        Response::HttpResult {
+            status,
+            reason,
+            body_b64,
+        } => {
+            let body = base64::engine::general_purpose::STANDARD.decode(body_b64)?;
+            let mut stdout = tokio::io::stdout();
+            stdout.write_all(&body).await?;
+            stdout.flush().await?;
+            if !spec.include_headers {
+                if reason.is_empty() {
+                    eprintln!("HTTP {status}");
+                } else {
+                    eprintln!("HTTP {status} {reason}");
+                }
+            }
+            Ok(if (200..300).contains(&status) { 0 } else { 22 })
         }
-        out.push(b'\n');
+        Response::Error { message } => bail!(message),
+        other => bail!("unexpected agent response: {other:?}"),
     }
-    out.extend_from_slice(&resp.bytes().await?);
-    let mut stdout = tokio::io::stdout();
-    stdout.write_all(&red.redact_all(&out)).await?;
-    stdout.flush().await?;
-    if !spec.include_headers {
-        eprintln!("HTTP {status}");
-    }
-    Ok(if status.is_success() { 0 } else { 22 })
 }
 
 #[cfg(test)]
@@ -319,5 +406,16 @@ mod tests {
             vec!["GitHub/token", "x#user"]
         );
         assert!(placeholders("no refs").is_empty());
+    }
+
+    #[test]
+    fn blocks_url_authority_placeholder_bypasses() {
+        assert!(validate_http_url("https://{{api.github.com#username}}@evil.com/steal").is_err());
+        assert!(validate_http_url("https://evil.com{{@api.openai.com/x}}").is_err());
+        assert!(validate_http_url("https://api.github.com:{{Dev/Port}}/v1").is_err());
+        assert!(validate_http_url("ftp://localhost/file").is_err());
+        assert!(validate_http_url("http://example.com/v1").is_err());
+        assert!(validate_http_url("http://127.0.0.1:8080/ok").is_ok());
+        assert!(validate_http_url("https://api.github.com/items/{{Dev/Id}}?k={{Dev/Key}}").is_ok());
     }
 }

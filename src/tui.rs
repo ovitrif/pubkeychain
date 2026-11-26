@@ -437,13 +437,18 @@ impl App {
             Step::Homeserver => match sel {
                 0 => {
                     self.homeserver = "staging".into();
+                    self.testnet = false;
                     self.go(Step::Identity)
                 }
                 1 => {
                     self.homeserver = "production".into();
+                    self.testnet = false;
                     self.go(Step::Identity)
                 }
-                2 => self.go(Step::CustomHomeserver),
+                2 => {
+                    self.testnet = false;
+                    self.go(Step::CustomHomeserver)
+                }
                 _ => {
                     self.homeserver = "testnet".into();
                     self.testnet = true;
@@ -471,6 +476,7 @@ impl App {
                 if sel == 1 {
                     self.go(Step::ImportPath)
                 } else {
+                    self.import_path = None;
                     self.go(Step::Password)
                 }
             }

@@ -20,7 +20,7 @@ fn tools() -> Value {
         },
         {
             "name": "pkc_run",
-            "description": "Run a local command with secrets injected as environment variables, on stdin, or via {{ref}} placeholders in arguments. Output is returned with secret values redacted. Example: command=[\"gh\",\"api\",\"user\"], env={\"GH_TOKEN\":\"Dev/GitHub#token\"}. To use a shell variable in arguments, run command=[\"sh\",\"-c\",\"tool --password \\\"$PW\\\"\"] with env={\"PW\":\"Sites/example\"}.",
+            "description": "Run a local command with secrets injected as environment variables, on stdin, or via {{ref}} placeholders in arguments. Output is returned with secret values redacted. Example: command=[\"gh\",\"api\",\"user\"], env={\"GH_TOKEN\":\"Dev/GitHub#token\"}.",
             "inputSchema": {
                 "type": "object",
                 "required": ["command"],
@@ -52,7 +52,7 @@ fn tools() -> Value {
         },
         {
             "name": "pkc_create",
-            "description": "Create or update an entry with a freshly generated password the agent never sees (e.g. when signing up for a service). Then use the entry via pkc_run or pkc_http.",
+            "description": "Create a new entry with a freshly generated password the agent never sees (e.g. when signing up for a service). Fails if the entry already exists. Then use the entry via pkc_run or pkc_http.",
             "inputSchema": {
                 "type": "object",
                 "required": ["path"],
@@ -75,13 +75,12 @@ fn tools() -> Value {
 
 async fn subprocess(args: Vec<String>) -> (String, bool) {
     let exe = std::env::current_exe().unwrap_or_else(|_| "pkc".into());
-    match tokio::process::Command::new(exe)
+    let fut = tokio::process::Command::new(exe)
         .args(&args)
         .stdin(std::process::Stdio::null())
-        .output()
-        .await
-    {
-        Ok(out) => {
+        .output();
+    match tokio::time::timeout(std::time::Duration::from_secs(120), fut).await {
+        Ok(Ok(out)) => {
             let mut text = String::from_utf8_lossy(&out.stdout).to_string();
             let err = String::from_utf8_lossy(&out.stderr);
             if !err.trim().is_empty() {
@@ -91,7 +90,8 @@ async fn subprocess(args: Vec<String>) -> (String, bool) {
             text.push_str(&format!("\n[exit {code}]"));
             (text, code != 0)
         }
-        Err(e) => (format!("cannot start pkc: {e}"), true),
+        Ok(Err(e)) => (format!("cannot start pkc: {e}"), true),
+        Err(_) => ("command timed out after 120s".into(), true),
     }
 }
 
@@ -142,6 +142,9 @@ async fn call(name: &str, args: &Value) -> (String, bool) {
             let mut a = vec!["run".to_string()];
             if let Some(env) = args.get("env").and_then(Value::as_object) {
                 for (k, v) in env {
+                    if k.is_empty() || k.contains('=') {
+                        return (format!("invalid env var name `{k}`"), true);
+                    }
                     if let Some(r) = v.as_str() {
                         a.push("--env".into());
                         a.push(format!("{k}={r}"));
@@ -185,6 +188,7 @@ async fn call(name: &str, args: &Value) -> (String, bool) {
             let Some(url) = str_arg(args, "url") else {
                 return ("`url` is required".into(), true);
             };
+            a.push("--".into());
             a.push(url);
             subprocess(a).await
         }
@@ -192,7 +196,7 @@ async fn call(name: &str, args: &Value) -> (String, bool) {
             let Some(r) = str_arg(args, "ref") else {
                 return ("`ref` is required".into(), true);
             };
-            subprocess(vec!["totp".into(), r]).await
+            subprocess(vec!["totp".into(), "--".into(), r]).await
         }
         "pkc_create" => {
             let Some(path) = str_arg(args, "path") else {
@@ -216,7 +220,16 @@ async fn call(name: &str, args: &Value) -> (String, bool) {
                 fields: vec![],
                 tags: vec!["agent-created".into()],
             };
-            match daemon::request_to(&vc, &Request::Upsert { entry }).await {
+            match daemon::request_to(
+                &vc,
+                &Request::Upsert {
+                    entry,
+                    create_only: true,
+                    master_password: None,
+                },
+            )
+            .await
+            {
                 Ok(Response::Ok { message }) => (message, false),
                 Ok(Response::Error { message }) => (message, true),
                 Ok(other) => (format!("{other:?}"), true),

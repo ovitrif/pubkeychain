@@ -39,14 +39,26 @@ fn host_ok(headers: &HeaderMap, port: u16) -> bool {
         .any(|h| h == host)
 }
 
+fn origin_ok(headers: &HeaderMap, port: u16) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|h| h.to_str().ok()) else {
+        return true;
+    };
+    [
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+    ]
+    .iter()
+    .any(|o| o == origin)
+}
+
 async fn api(
     State(ctx): State<Arc<Ctx>>,
     Path(method): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !host_ok(&headers, ctx.port) {
-        return (StatusCode::FORBIDDEN, "bad host").into_response();
+    if !host_ok(&headers, ctx.port) || !origin_ok(&headers, ctx.port) {
+        return (StatusCode::FORBIDDEN, "bad host or origin").into_response();
     }
     let auth = headers
         .get(header::AUTHORIZATION)
@@ -82,6 +94,8 @@ async fn api(
     };
     resp.headers_mut()
         .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     resp
 }
 
@@ -90,6 +104,13 @@ async fn asset(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, uri: Uri) -> Res
         return (StatusCode::FORBIDDEN, "bad host").into_response();
     }
     let path = uri.path().trim_start_matches('/');
+    if path.starts_with("api/") || path == "api" {
+        return (
+            StatusCode::NOT_FOUND,
+            [(header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
+        )
+            .into_response();
+    }
     let (file, name) = match Assets::get(path) {
         Some(f) if !path.is_empty() => (f, path),
         _ => match Assets::get("index.html") {
@@ -109,6 +130,7 @@ async fn asset(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, uri: Uri) -> Res
             (header::CONTENT_TYPE, mime.as_ref().to_string()),
             (header::CONTENT_SECURITY_POLICY, CSP.to_string()),
             (header::X_FRAME_OPTIONS, "DENY".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
             (header::REFERRER_POLICY, "no-referrer".to_string()),
         ],
         file.data.into_owned(),
@@ -136,6 +158,7 @@ pub async fn serve(port: u16, open_browser: bool, host_agent: bool) -> Result<()
     let url = format!("http://127.0.0.1:{port}/#token={}", ctx.token);
     let router = Router::new()
         .route("/api/{method}", post(api))
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
         .fallback(get(asset))
         .with_state(ctx.clone());
     println!("pkc web: {url}");

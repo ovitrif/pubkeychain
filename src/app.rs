@@ -109,7 +109,7 @@ impl App {
             bail!("locked");
         };
         let mut st = shared.lock().await;
-        if !st.closed && st.last_used.elapsed() > st.ttl {
+        if !st.closed && !st.ttl.is_zero() && st.last_used.elapsed() > st.ttl {
             daemon::audit("LOCK idle timeout");
             st.close();
             st.stop.notify_one();
@@ -163,8 +163,12 @@ impl App {
             let st = shared.lock().await;
             out["entries"] = json!(vault::list(&st.db, None).len());
             out["last_sync"] = json!(st.last_sync);
-            out["idle_lock_in_secs"] =
-                json!(st.ttl.saturating_sub(st.last_used.elapsed()).as_secs());
+            out["vault_rev"] = json!(st.vault_rev);
+            out["idle_lock_in_secs"] = json!(if st.ttl.is_zero() {
+                0
+            } else {
+                st.ttl.saturating_sub(st.last_used.elapsed()).as_secs()
+            });
         }
         Ok(out)
     }
@@ -357,14 +361,17 @@ impl App {
         }
         cfg.auto_sync = true;
 
-        let mut st = shared.lock().await;
-        let before = st.cfg.clone();
-        st.set_cfg(cfg.clone());
-        let synced = st.sync_now().await;
+        let before = {
+            let mut st = shared.lock().await;
+            let before = st.cfg.clone();
+            st.set_cfg(cfg.clone());
+            before
+        };
+        let synced = daemon::sync_shared(&shared).await;
         let message = match synced {
             Ok(m) => m,
             Err(e) => {
-                st.set_cfg(before);
+                shared.lock().await.set_cfg(before);
                 if kind == "phrase"
                     && let Some(old) = &old_keypair
                 {
@@ -374,10 +381,10 @@ impl App {
             }
         };
         cfg.save()?;
+        shared.lock().await.cfg_mtime = daemon::config_mtime();
         if let Some(words) = &phrase {
             secrets::store(secrets::RECOVERY_PHRASE, words)?;
         }
-        drop(st);
         self.inner.lock().await.ring = None;
         Ok(json!({ "pubky": cfg.pubky, "sync": message }))
     }
@@ -389,9 +396,20 @@ impl App {
         let cfg = Config::load()?;
         let password: String = param(params, "password")?;
         let creds = unlock::credentials(&cfg, Zeroizing::new(password))?;
-        let ttl = Duration::from_secs(cfg.unlock_ttl_secs.max(60));
+        let ttl = Duration::from_secs(match cfg.unlock_ttl_secs {
+            0 => 0,
+            s => s.max(60),
+        });
         let shared =
             daemon::open(cfg, creds, ttl).inspect_err(|_| daemon::audit("UNLOCK-FAILED app"))?;
+        {
+            let mut inner = self.inner.lock().await;
+            if inner.unlocked.is_some() {
+                shared.lock().await.close();
+                return Ok(json!({ "unlocked": true, "hosting_agent": inner.hosting_agent }));
+            }
+            inner.unlocked = Some(shared.clone());
+        }
         let mut hosting = false;
         if self.host_agent && !daemon::is_running().await {
             let (tx, rx) = tokio::sync::oneshot::channel();
@@ -406,9 +424,7 @@ impl App {
         } else {
             daemon::audit("UNLOCK app");
         }
-        let mut inner = self.inner.lock().await;
-        inner.unlocked = Some(shared);
-        inner.hosting_agent = hosting;
+        self.inner.lock().await.hosting_agent = hosting;
         Ok(json!({ "unlocked": true, "hosting_agent": hosting }))
     }
 
@@ -430,130 +446,182 @@ impl App {
 
     async fn with_vault(&self, method: &str, params: &Value) -> Result<Value> {
         let shared = self.shared().await?;
-        let mut st = shared.lock().await;
-        st.last_used = Instant::now();
-        st.refresh_from_disk()?;
-        let id = || -> Result<String> { param(params, "id") };
-        let out = match method {
-            "entries" => json!({
-                "entries": vault::list(&st.db, opt_str(params, "filter").as_deref()),
-                "groups": vault::groups(&st.db),
-                "icons": vault::icons(&st.db)
-                    .into_iter()
-                    .map(|(id, data)| (id, B64.encode(data)))
-                    .collect::<std::collections::BTreeMap<_, _>>(),
-            }),
-            "entry.set_icon" => {
-                let png = match opt_str(params, "png_b64") {
-                    Some(b) => Some(B64.decode(b).context("icon data")?),
-                    None => None,
-                };
-                vault::set_icon(&mut st.db, &id()?, png)?;
-                st.persist()?;
-                json!({ "sync": auto_sync(&mut st).await })
+        if method == "sync" {
+            {
+                let mut st = shared.lock().await;
+                st.last_used = Instant::now();
+                st.refresh_from_disk()?;
             }
-            "entry.get" => json!(vault::entry_detail(&vault::find_entry(&st.db, &id()?)?)),
-            "entry.history" => json!({ "versions": vault::entry_history(&vault::find_entry(&st.db, &id()?)?) }),
-            "entry.restore" => {
-                let eid = vault::restore_version(&mut st.db, &id()?, &param::<String>(params, "modified")?)?;
-                st.persist()?;
-                let path = st.db.entry(eid).map(|e| vault::entry_path(&e)).unwrap_or_default();
-                daemon::audit(&format!("RESTORE {path} (app)"));
-                json!({ "sync": auto_sync(&mut st).await })
+            return Ok(json!({ "message": daemon::sync_shared(&shared).await? }));
+        }
+        let mut need_sync = false;
+        let out = {
+            let mut st = shared.lock().await;
+            // Background TOTP refreshes must not defeat the inactivity auto-lock timer.
+            if method != "entry.totp" {
+                st.last_used = Instant::now();
             }
-            "entry.save" => {
-                let input: EntryInput = param(params, "entry")?;
-                let eid = vault::save_entry(&mut st.db, &input)?;
-                st.persist()?;
-                let path = st
-                    .db
-                    .entry(eid)
-                    .map(|e| vault::entry_path(&e))
-                    .unwrap_or_default();
-                daemon::audit(&format!("WRITE {path} (app)"));
-                json!({ "uuid": eid.uuid().to_string(), "sync": auto_sync(&mut st).await })
-            }
-            "entry.delete" => {
-                let id = id()?;
-                vault::remove(&mut st.db, &id)?;
-                st.persist()?;
-                daemon::audit(&format!("REMOVE {id} (app)"));
-                json!({ "sync": auto_sync(&mut st).await })
-            }
-            "entry.totp" => {
-                let entry = vault::find_entry(&st.db, &id()?)?;
-                let otp = entry
-                    .get_otp()
-                    .map_err(|e| anyhow!("no usable TOTP: {e}"))?;
-                let code = otp.value_now().map_err(|e| anyhow!("{e}"))?;
-                json!({
-                    "code": code.code,
-                    "remaining": code.valid_for.as_secs(),
-                    "period": code.period.as_secs(),
-                })
-            }
-            "attachment.get" => {
-                let name: String = param(params, "name")?;
-                let v = vault::resolve(
-                    &st.db,
-                    &vault::SecretRef {
-                        entry: id()?,
-                        field: format!("attachment:{name}"),
-                    },
-                )?;
-                json!({ "b64": B64.encode(v.as_slice()) })
-            }
-            "attachment.add" => {
-                let name: String = param(params, "name")?;
-                let data = B64.decode(param::<String>(params, "b64")?)?;
-                vault::add_attachment(&mut st.db, &id()?, &name, data)?;
-                st.persist()?;
-                json!({ "sync": auto_sync(&mut st).await })
-            }
-            "attachment.remove" => {
-                let name: String = param(params, "name")?;
-                vault::remove_attachment(&mut st.db, &id()?, &name)?;
-                st.persist()?;
-                json!({ "sync": auto_sync(&mut st).await })
-            }
-            "sync" => json!({ "message": st.sync_now().await? }),
-            "settings.set" => {
-                let key: String = param(params, "key")?;
-                let value: String = param(params, "value")?;
-                let mut cfg = Config::load_vault(&st.cfg.vault)?;
-                cfg.set_key(&key, &value)?;
-                cfg.save()?;
-                if key == "unlock_ttl" {
-                    st.ttl = Duration::from_secs(cfg.unlock_ttl_secs.max(60));
+            st.refresh_from_disk()?;
+            let id = || -> Result<String> { param(params, "id") };
+            match method {
+                "entries" => json!({
+                    "entries": vault::list(&st.db, opt_str(params, "filter").as_deref()),
+                    "groups": vault::groups(&st.db),
+                    "icons": vault::icons(&st.db)
+                        .into_iter()
+                        .map(|(id, data)| (id, B64.encode(data)))
+                        .collect::<std::collections::BTreeMap<_, _>>(),
+                }),
+                "entry.set_icon" => {
+                    let png = match opt_str(params, "png_b64") {
+                        Some(b) => Some(B64.decode(b).context("icon data")?),
+                        None => None,
+                    };
+                    vault::set_icon(&mut st.db, &id()?, png)?;
+                    st.persist()?;
+                    need_sync = true;
+                    json!({})
                 }
-                st.cfg = cfg;
-                json!({ "saved": key })
-            }
-            "identity.phrase" => {
-                let password: String = param(params, "password")?;
-                let ok =
-                    st.creds.password.as_ref().is_some_and(|p| {
+                "entry.get" => json!(vault::entry_detail(&vault::find_entry(&st.db, &id()?)?)),
+                "entry.history" => json!({ "versions": vault::entry_history(&vault::find_entry(&st.db, &id()?)?) }),
+                "entry.restore" => {
+                    let modified = opt_str(params, "modified");
+                    let index: Option<usize> = params
+                        .get("index")
+                        .and_then(Value::as_u64)
+                        .map(|n| n as usize);
+                    let eid = vault::restore_version(
+                        &mut st.db,
+                        &id()?,
+                        modified.as_deref(),
+                        index,
+                    )?;
+                    st.persist()?;
+                    let path = st
+                        .db
+                        .entry(eid)
+                        .map(|e| vault::entry_path(&e))
+                        .unwrap_or_default();
+                    daemon::audit(&format!("RESTORE {path} (app)"));
+                    need_sync = true;
+                    json!({})
+                }
+                "entry.save" => {
+                    let input: EntryInput = param(params, "entry")?;
+                    let eid = vault::save_entry(&mut st.db, &input)?;
+                    st.persist()?;
+                    let path = st
+                        .db
+                        .entry(eid)
+                        .map(|e| vault::entry_path(&e))
+                        .unwrap_or_default();
+                    daemon::audit(&format!("WRITE {path} (app)"));
+                    need_sync = true;
+                    json!({ "uuid": eid.uuid().to_string() })
+                }
+                "entry.delete" => {
+                    let id = id()?;
+                    vault::remove(&mut st.db, &id)?;
+                    st.persist()?;
+                    daemon::audit(&format!("REMOVE {id} (app)"));
+                    need_sync = true;
+                    json!({})
+                }
+                "entry.totp" => {
+                    let entry = vault::find_entry(&st.db, &id()?)?;
+                    let otp = entry
+                        .get_otp()
+                        .map_err(|e| anyhow!("no usable TOTP: {e}"))?;
+                    let code = otp.value_now().map_err(|e| anyhow!("{e}"))?;
+                    json!({
+                        "code": code.code,
+                        "remaining": code.valid_for.as_secs(),
+                        "period": code.period.as_secs(),
+                    })
+                }
+                "attachment.get" => {
+                    let name: String = param(params, "name")?;
+                    let v = vault::resolve(
+                        &st.db,
+                        &vault::SecretRef {
+                            entry: id()?,
+                            field: format!("attachment:{name}"),
+                        },
+                    )?;
+                    json!({ "b64": B64.encode(v.as_slice()) })
+                }
+                "attachment.add" => {
+                    let name: String = param(params, "name")?;
+                    let data = B64.decode(param::<String>(params, "b64")?)?;
+                    vault::add_attachment(&mut st.db, &id()?, &name, data)?;
+                    st.persist()?;
+                    need_sync = true;
+                    json!({})
+                }
+                "attachment.remove" => {
+                    let name: String = param(params, "name")?;
+                    vault::remove_attachment(&mut st.db, &id()?, &name)?;
+                    st.persist()?;
+                    need_sync = true;
+                    json!({})
+                }
+                "settings.set" => {
+                    let key: String = param(params, "key")?;
+                    let value: String = param(params, "value")?;
+                    let mut cfg = Config::load_vault(&st.cfg.vault)?;
+                    cfg.set_key(&key, &value)?;
+                    cfg.save()?;
+                    if key == "unlock_ttl" {
+                        st.ttl = Duration::from_secs(match cfg.unlock_ttl_secs {
+                            0 => 0,
+                            s => s.max(60),
+                        });
+                    }
+                    if matches!(key.as_str(), "homeserver" | "remote_path") {
+                        st.set_cfg(cfg);
+                    } else {
+                        st.cfg = cfg;
+                        st.cfg_mtime = daemon::config_mtime();
+                    }
+                    json!({ "saved": key })
+                }
+                "identity.phrase" => {
+                    let password: String = param(params, "password")?;
+                    let ok = st.creds.password.as_ref().is_some_and(|p| {
                         daemon::constant_time_eq(p.as_bytes(), password.as_bytes())
                     });
-                if !ok {
-                    bail!("wrong master password");
+                    if !ok {
+                        bail!("wrong master password");
+                    }
+                    let phrase = secrets::load(secrets::RECOVERY_PHRASE)?.ok_or_else(|| {
+                        anyhow!("no recovery phrase on this device (signed in with Ring?)")
+                    })?;
+                    json!({ "phrase": phrase.as_str() })
                 }
-                let phrase = secrets::load(secrets::RECOVERY_PHRASE)?.ok_or_else(|| {
-                    anyhow!("no recovery phrase on this device (signed in with Ring?)")
-                })?;
-                json!({ "phrase": phrase.as_str() })
+                other => bail!("unknown method `{other}`"),
             }
-            other => bail!("unknown method `{other}`"),
         };
+        if need_sync {
+            let sync_val = auto_sync(&shared).await;
+            let mut obj = out;
+            if let Some(map) = obj.as_object_mut() {
+                map.insert("sync".into(), sync_val);
+            }
+            return Ok(obj);
+        }
         Ok(out)
     }
 }
 
-async fn auto_sync(st: &mut daemon::State) -> Value {
-    if !st.cfg.auto_sync || st.cfg.identity.is_none() {
+async fn auto_sync(shared: &Shared) -> Value {
+    let should = {
+        let st = shared.lock().await;
+        st.cfg.auto_sync && st.cfg.identity.is_some()
+    };
+    if !should {
         return Value::Null;
     }
-    match st.sync_now().await {
+    match daemon::sync_shared(shared).await {
         Ok(m) => json!({ "ok": true, "message": m }),
         Err(e) => json!({ "ok": false, "message": format!("{e:#}") }),
     }

@@ -40,12 +40,33 @@ pub enum Request {
     Show {
         entry: String,
     },
+    /// Resolve TOTP codes or explicitly revealed secrets. Never returns secrets for `run` or `http`.
     Resolve {
         refs: Vec<String>,
         purpose: Purpose,
     },
+    /// Execute a command inside the daemon with secrets injected and stdout/stderr redacted.
+    Run {
+        env: Vec<(String, String)>,
+        stdin_ref: Option<String>,
+        stdin_b64: Option<String>,
+        argv: Vec<String>,
+        cwd: Option<String>,
+    },
+    /// Execute an HTTPS request inside the daemon with secrets injected and response redacted.
+    Http {
+        method: String,
+        url: String,
+        headers: Vec<String>,
+        body: Option<String>,
+        include_headers: bool,
+    },
     Upsert {
         entry: NewEntry,
+        #[serde(default)]
+        create_only: bool,
+        #[serde(default)]
+        master_password: Option<String>,
     },
     Remove {
         entry: String,
@@ -86,6 +107,18 @@ pub enum Response {
     /// Base64 values, in the same order as the requested refs.
     Secrets {
         values: Vec<String>,
+    },
+    /// Redacted result of a daemon-executed command.
+    RunResult {
+        exit_code: i32,
+        stdout_b64: String,
+        stderr_b64: String,
+    },
+    /// Redacted result of a daemon-executed HTTP request.
+    HttpResult {
+        status: u16,
+        reason: String,
+        body_b64: String,
     },
     Error {
         message: String,

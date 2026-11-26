@@ -46,19 +46,27 @@ pub fn migrate(target: Backend) -> Result<usize> {
     let mut moved = 0;
     if current != target {
         let mut names: Vec<String> = ALL.iter().map(|s| s.to_string()).collect();
+        names.push(format!("touch-id-{MASTER_PASSWORD}"));
         if let Ok(cfg) = config::Config::load() {
             for v in cfg.vault_names() {
                 if let Ok(c) = cfg.for_vault(&v) {
-                    names.push(master_password(&c));
+                    let mp = master_password(&c);
+                    names.push(touch_id_master_password(&c));
+                    names.push(mp);
                 }
             }
         }
         names.sort();
         names.dedup();
         for name in &names {
-            if let Some(v) = load(name)? {
-                with_backend(target, || store(name, &v))?;
-                delete(name)?;
+            if let Some(v) = load_in(current, name)? {
+                // Never copy Touch ID passwords onto the plaintext file backend.
+                if target == Backend::File && name.starts_with("touch-id-") {
+                    delete_in(current, name)?;
+                    continue;
+                }
+                store_in(target, name, &v)?;
+                delete_in(current, name)?;
                 moved += 1;
             }
         }
@@ -71,25 +79,6 @@ pub fn migrate(target: Backend) -> Result<usize> {
     Ok(moved)
 }
 
-fn with_backend<T>(b: Backend, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    let prev = std::env::var("PKC_SECRET_BACKEND").ok();
-    let label = if b == Backend::File {
-        "file"
-    } else {
-        "keychain"
-    };
-    // SAFETY: migrations run from a single-threaded CLI command before any other thread reads the environment.
-    unsafe { std::env::set_var("PKC_SECRET_BACKEND", label) };
-    let r = f();
-    unsafe {
-        match prev {
-            Some(v) => std::env::set_var("PKC_SECRET_BACKEND", v),
-            None => std::env::remove_var("PKC_SECRET_BACKEND"),
-        }
-    }
-    r
-}
-
 fn account(name: &str) -> Result<String> {
     // Scope keychain items per PKC_HOME so separate profiles never collide.
     let home = config::home()?;
@@ -97,18 +86,25 @@ fn account(name: &str) -> Result<String> {
 }
 
 fn file_path(name: &str) -> Result<std::path::PathBuf> {
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+    {
+        anyhow::bail!("invalid secret item name `{name}`");
+    }
     Ok(config::home()?.join("secrets").join(name))
 }
 
-pub fn store(name: &str, value: &str) -> Result<()> {
-    match backend() {
+fn store_in(b: Backend, name: &str, value: &str) -> Result<()> {
+    match b {
         Backend::File => config::write_private(&file_path(name)?, value.as_bytes()),
         Backend::Keychain => keychain_set(&account(name)?, value),
     }
 }
 
-pub fn load(name: &str) -> Result<Option<Zeroizing<String>>> {
-    match backend() {
+fn load_in(b: Backend, name: &str) -> Result<Option<Zeroizing<String>>> {
+    match b {
         Backend::File => {
             let path = file_path(name)?;
             if !path.exists() {
@@ -116,14 +112,14 @@ pub fn load(name: &str) -> Result<Option<Zeroizing<String>>> {
             }
             let raw = std::fs::read_to_string(&path)
                 .with_context(|| format!("read {}", path.display()))?;
-            Ok(Some(Zeroizing::new(raw.trim().to_string())))
+            Ok(Some(Zeroizing::new(raw)))
         }
         Backend::Keychain => keychain_get(&account(name)?),
     }
 }
 
-pub fn delete(name: &str) -> Result<()> {
-    match backend() {
+fn delete_in(b: Backend, name: &str) -> Result<()> {
+    match b {
         Backend::File => {
             let path = file_path(name)?;
             if path.exists() {
@@ -133,6 +129,18 @@ pub fn delete(name: &str) -> Result<()> {
         }
         Backend::Keychain => keychain_delete(&account(name)?),
     }
+}
+
+pub fn store(name: &str, value: &str) -> Result<()> {
+    store_in(backend(), name, value)
+}
+
+pub fn load(name: &str) -> Result<Option<Zeroizing<String>>> {
+    load_in(backend(), name)
+}
+
+pub fn delete(name: &str) -> Result<()> {
+    delete_in(backend(), name)
 }
 
 #[cfg(target_os = "macos")]
@@ -186,4 +194,10 @@ pub fn master_password(cfg: &config::Config) -> String {
         format!("{MASTER_PASSWORD}-{}", cfg.vault)
     }
 }
+
+/// The Touch ID master password item for one vault.
+pub fn touch_id_master_password(cfg: &config::Config) -> String {
+    format!("touch-id-{}", master_password(cfg))
+}
+
 pub const RECOVERY_PHRASE: &str = "recovery-phrase";

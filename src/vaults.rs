@@ -42,6 +42,13 @@ pub async fn create(name: &str, password: Zeroizing<String>, import: Option<Vec<
     };
     let source = if let Some(bytes) = import {
         vault::open_bytes(&bytes, &creds).context("the KeePass file does not open with this password")?;
+        if let Some(s) = &session
+            && let Some(remote) = sync::pull_bytes(s, vc.remote_path()?).await?
+        {
+            vault::open_bytes(&remote, &creds).context(format!(
+                "the homeserver already has a vault named `{name}` and it does not open with this password"
+            ))?;
+        }
         config::write_private(&vc.vault_path, &bytes)?;
         "imported"
     } else if let Some(s) = &session
@@ -92,17 +99,41 @@ pub async fn remote_only(cfg: &Config) -> Result<Vec<String>> {
 }
 
 /// Forget a vault on this device: lock it, delete the local copy. The homeserver copy stays.
+///
+/// Refuses to discard unsynced local changes on a synced vault.
 pub async fn remove(name: &str) -> Result<()> {
     if name == config::MAIN_VAULT {
         bail!("the main vault cannot be removed");
     }
     let vc = Config::load_vault(name)?;
+    if vc.auto_sync
+        && vc.identity.is_some()
+        && vc.vault_path.exists()
+        && let Ok(bytes) = std::fs::read(&vc.vault_path)
+    {
+        let local_hash = vault::sha256_hex(&bytes);
+        let base_hash = sync::SyncState::load(&vc).ok().and_then(|s| s.base_hash);
+        if base_hash.as_deref() != Some(local_hash.as_str()) {
+            if daemon::is_running_for(&vc).await {
+                match daemon::request_to(&vc, &Request::Sync).await? {
+                    crate::proto::Response::Ok { .. } => {}
+                    crate::proto::Response::Error { message } => {
+                        bail!("vault `{name}` has unsynced local changes and sync failed: {message}");
+                    }
+                    _ => bail!("vault `{name}` has unsynced local changes"),
+                }
+            } else {
+                bail!("vault `{name}` has unsynced local changes; run `pkc --vault {name} sync` first");
+            }
+        }
+    }
     if daemon::is_running_for(&vc).await {
         let _ = daemon::request_to(&vc, &Request::Lock).await;
     }
     let _ = std::fs::remove_file(&vc.vault_path);
     let _ = std::fs::remove_file(vc.vault_file("sync.json")?);
     secrets::delete(&secrets::master_password(&vc))?;
+    secrets::delete(&secrets::touch_id_master_password(&vc))?;
     let mut cfg = Config::load_vault(config::MAIN_VAULT)?;
     cfg.vaults.retain(|v| v.name != name);
     if cfg.default_vault.as_deref() == Some(name) {

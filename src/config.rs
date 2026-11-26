@@ -31,14 +31,25 @@ pub fn ensure_private_dir(dir: &Path) -> Result<()> {
 
 /// Write a file readable only by the owner, replacing it atomically.
 pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
+    use rand::RngCore;
     if let Some(parent) = path.parent() {
         ensure_private_dir(parent)?;
     }
-    let tmp = path.with_extension("tmp-pkc");
-    {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    let mut nonce = [0u8; 8];
+    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    let tmp = path.with_file_name(format!(
+        ".{name}.{}.{}.tmp-pkc",
+        std::process::id(),
+        hex::encode(nonce)
+    ));
+    let write_res = (|| -> Result<()> {
         use std::io::Write;
         let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -49,9 +60,51 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
             .with_context(|| format!("write {}", tmp.display()))?;
         f.write_all(data)?;
         f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    std::fs::rename(&tmp, path)?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("replace {}", path.display()));
+    }
     Ok(())
+}
+
+/// Advisory exclusive lock file next to a vault so concurrent processes never race on disk writes.
+pub struct FileLock {
+    _file: std::fs::File,
+}
+
+impl FileLock {
+    pub fn acquire(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            ensure_private_dir(parent)?;
+        }
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true).write(true).create(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let file = opts
+            .open(path)
+            .with_context(|| format!("open lock {}", path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            // SAFETY: file is an open, valid fd; LOCK_EX blocks until acquired.
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error())
+                    .with_context(|| format!("lock {}", path.display()));
+            }
+        }
+        Ok(Self { _file: file })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -358,8 +411,8 @@ impl Config {
     }
 
     pub fn remote_path(&self) -> Result<&str> {
-        if !self.remote_path.starts_with("/priv/") && !self.remote_path.starts_with("/pub/") {
-            bail!("remote_path must start with /priv/ or /pub/");
+        if !self.remote_path.starts_with("/priv/") {
+            bail!("remote_path must start with /priv/");
         }
         Ok(&self.remote_path)
     }

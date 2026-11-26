@@ -191,6 +191,8 @@ enum Cmd {
         /// Allow `pkc get` to print this entry without the master password
         #[arg(long)]
         revealable: bool,
+        #[command(flatten)]
+        pw: PasswordArgs,
     },
     /// Remove an entry
     Rm { entry: String },
@@ -545,8 +547,20 @@ async fn real_main() -> Result<i32> {
             if first_time {
                 let password =
                     unlock::read_password(&pw.source(), "Master password for the vault: ")?;
-                let creds = unlock::credentials(&cfg, password)?;
+                let creds = unlock::credentials(&cfg, password.clone())?;
                 if !sync::clone_remote(&cfg, &session).await? {
+                    if matches!(pw.source(), PasswordSource::Prompt) {
+                        let again = unlock::read_password(
+                            &PasswordSource::Prompt,
+                            "Repeat master password: ",
+                        )?;
+                        if *again != *password {
+                            bail!("passwords do not match");
+                        }
+                    }
+                    if password.len() < 8 && cfg.keyfile.is_none() {
+                        bail!("choose a master password of at least 8 characters");
+                    }
                     let mut db = vault::new_database("pubkeychain");
                     config::write_private(&cfg.vault_path, &vault::save_bytes(&mut db, &creds)?)?;
                 }
@@ -710,10 +724,14 @@ async fn real_main() -> Result<i32> {
             );
             if daemon::is_running_for(&cfg).await {
                 if let Response::Status(s) = daemon::request_to(&cfg, &Request::Status).await? {
-                    println!(
-                        "agent:       unlocked, {} entries, idle lock {}",
-                        s.entries,
+                    let lock_str = if s.idle_lock_in_secs == 0 {
+                        "never".to_string()
+                    } else {
                         humanize(Duration::from_secs(s.idle_lock_in_secs))
+                    };
+                    println!(
+                        "agent:       unlocked, {} entries, idle lock {lock_str}",
+                        s.entries,
                     );
                     if let Some(ls) = s.last_sync {
                         let (ts, rest) = ls.split_once(' ').unwrap_or((&ls, ""));
@@ -814,6 +832,7 @@ async fn real_main() -> Result<i32> {
             cmds,
             hosts,
             revealable,
+            pw,
         } => {
             let (cfg, path) = ops::route(&path)?;
             let password = if secret_stdin {
@@ -846,6 +865,10 @@ async fn real_main() -> Result<i32> {
             if revealable {
                 all_fields.push((vault::POLICY_REVEAL.into(), "true".into(), false));
             }
+            let master_password = match pw.source() {
+                PasswordSource::Prompt => None,
+                src => Some(unlock::read_password(&src, "Master password: ")?.to_string()),
+            };
             let entry = NewEntry {
                 path,
                 username,
@@ -858,10 +881,38 @@ async fn real_main() -> Result<i32> {
                 tags,
             };
             unlock_interactive_if_needed(&cfg).await?;
-            println!(
-                "{}",
-                ok_message(daemon::request_to(&cfg, &Request::Upsert { entry }).await?)?
-            );
+            let resp = daemon::request_to(
+                &cfg,
+                &Request::Upsert {
+                    entry: entry.clone(),
+                    create_only: false,
+                    master_password,
+                },
+            )
+            .await?;
+            let resp = match resp {
+                Response::Error { ref message }
+                    if message.contains("requires the master password")
+                        && std::io::stdin().is_terminal()
+                        && std::io::stderr().is_terminal() =>
+                {
+                    let mp = unlock::read_password(
+                        &PasswordSource::Prompt,
+                        "Master password to change entry policy/URL: ",
+                    )?;
+                    daemon::request_to(
+                        &cfg,
+                        &Request::Upsert {
+                            entry,
+                            create_only: false,
+                            master_password: Some(mp.to_string()),
+                        },
+                    )
+                    .await?
+                }
+                other => other,
+            };
+            println!("{}", ok_message(resp)?);
         }
         Cmd::Rm { entry } => {
             let (cfg, entry) = ops::route(&entry)?;
@@ -982,11 +1033,15 @@ async fn real_main() -> Result<i32> {
         } => pubkeychain::web::serve(port, !no_open, !no_agent).await?,
         Cmd::Passwd { pw } => {
             let cfg = Config::load()?;
-            let current = unlock::read_password(&pw.source(), "Current master password: ")?;
+            let src = pw.source();
+            if matches!(src, PasswordSource::File(_)) {
+                bail!("`pkc passwd` needs both current and new passwords; use interactive prompt or `--password-stdin` (two lines)");
+            }
+            let current = unlock::read_password(&src, "Current master password: ")?;
             let creds = unlock::credentials(&cfg, current)?;
             let mut db = vault::open_file(&cfg.vault_path, &creds)?;
-            let new = unlock::read_password(&pw.source(), "New master password: ")?;
-            if matches!(pw.source(), PasswordSource::Prompt) {
+            let new = unlock::read_password(&src, "New master password: ")?;
+            if matches!(src, PasswordSource::Prompt) {
                 let again =
                     unlock::read_password(&PasswordSource::Prompt, "Repeat new master password: ")?;
                 if *again != *new {
@@ -999,6 +1054,16 @@ async fn real_main() -> Result<i32> {
             if daemon::is_running_for(&cfg).await {
                 ok_message(daemon::request_to(&cfg, &Request::Lock).await?)?;
             }
+            let session = if cfg.auto_sync && cfg.identity.is_some() {
+                let s = identity::session(&cfg).await?;
+                // Pull and merge remote changes before re-keying so unsynced edits from other
+                // devices are never overwritten.
+                let outcome = sync::sync(&cfg, &s, &mut db, &creds).await?;
+                eprintln!("pre-rekey sync: {outcome}");
+                Some(s)
+            } else {
+                None
+            };
             let new_creds = unlock::credentials(&cfg, new.clone())?;
             let bytes = vault::save_bytes(&mut db, &new_creds)?;
             config::write_private(&cfg.vault_path, &bytes)?;
@@ -1006,9 +1071,13 @@ async fn real_main() -> Result<i32> {
             if secrets::load(&remembered)?.is_some() {
                 secrets::store(&remembered, &new)?;
             }
+            let touch_id_item = secrets::touch_id_master_password(&cfg);
+            if secrets::load(&touch_id_item)?.is_some() {
+                secrets::store(&touch_id_item, &new)?;
+            }
+            daemon::audit(&format!("PASSWD {}", cfg.vault));
             println!("master password changed");
-            if cfg.auto_sync && cfg.identity.is_some() {
-                let session = identity::session(&cfg).await?;
+            if let Some(session) = session {
                 sync::push_bytes(&session, cfg.remote_path()?, bytes.clone()).await?;
                 let mut state = sync::SyncState::load(&cfg)?;
                 state.base_hash = Some(vault::sha256_hex(&bytes));

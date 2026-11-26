@@ -1,5 +1,6 @@
 //! Find and download a website's icon for an entry (UI only; agents never trigger this).
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -13,18 +14,98 @@ pub struct Favicon {
     pub mime: String,
 }
 
+fn is_link_local_or_metadata(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast()
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_link_local_or_metadata(IpAddr::V4(v4));
+            }
+            v6.is_unspecified()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn is_private_or_loopback(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return true;
+    };
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if lower == "localhost" || lower.ends_with(".localhost") || lower.ends_with(".local") {
+        return true;
+    }
+    if let Ok(ip) = lower.trim_matches(['[', ']']).parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+            }
+            IpAddr::V6(v6) => {
+                if let Some(v4) = v6.to_ipv4_mapped() {
+                    return v4.is_loopback()
+                        || v4.is_private()
+                        || v4.is_link_local()
+                        || v4.is_unspecified()
+                        || v4.is_broadcast()
+                        || v4.is_multicast();
+                }
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    false
+}
+
+fn check_url(url: &Url, allow_local: bool) -> Result<()> {
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        bail!("only http and https websites have icons");
+    }
+    if let Some(host) = url.host_str()
+        && let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>()
+        && is_link_local_or_metadata(ip)
+    {
+        bail!("refusing link-local address");
+    }
+    if !allow_local && is_private_or_loopback(url) {
+        bail!("refusing private or loopback address");
+    }
+    Ok(())
+}
+
 /// The best icon the site at `url` offers: a large `<link rel=icon>` or apple-touch-icon from its
 /// home page, else `/favicon.ico`.
 pub async fn fetch(url: &str) -> Result<Favicon> {
     let raw = url.trim();
     let url = if raw.contains("://") { raw.to_string() } else { format!("https://{raw}") };
     let url = Url::parse(&url).context("not a website address")?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        bail!("only http and https websites have icons");
-    }
+    // Allow explicit localhost/LAN sites entered by the user, but never allow a public site's
+    // HTML or HTTP redirects to pivot into loopback/LAN/metadata addresses.
+    let allow_local = is_private_or_loopback(&url);
+    check_url(&url, allow_local)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .user_agent("Mozilla/5.0 (Macintosh) Pubkeychain")
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            if let Err(e) = check_url(attempt.url(), allow_local) {
+                return attempt.error(e);
+            }
+            attempt.follow()
+        }))
         .build()?;
     let home = url.join("/")?;
     let mut candidates = Vec::new();
@@ -33,13 +114,16 @@ pub async fn fetch(url: &str) -> Result<Favicon> {
     {
         let base = resp.url().clone();
         if let Ok(body) = read_limited(resp, MAX_PAGE).await {
-            candidates = icon_links(&String::from_utf8_lossy(&body), &base);
+            candidates = icon_links(&String::from_utf8_lossy(&body), &base)
+                .into_iter()
+                .filter(|c| check_url(c, allow_local).is_ok())
+                .collect();
         }
     }
     candidates.push(home.join("/favicon.ico")?);
     let mut last = anyhow!("no icon found");
     for c in candidates {
-        match download(&client, c).await {
+        match download(&client, c, allow_local).await {
             Ok(f) => return Ok(f),
             Err(e) => last = e,
         }
@@ -58,10 +142,11 @@ async fn read_limited(mut resp: reqwest::Response, max: usize) -> Result<Vec<u8>
     Ok(out)
 }
 
-async fn download(client: &reqwest::Client, url: Url) -> Result<Favicon> {
+async fn download(client: &reqwest::Client, url: Url, allow_local: bool) -> Result<Favicon> {
     if let Some(data) = url.as_str().strip_prefix("data:") {
         bail!("inline icon ({} bytes) not supported", data.len());
     }
+    check_url(&url, allow_local)?;
     let resp = client.get(url).send().await?;
     if !resp.status().is_success() {
         bail!("HTTP {}", resp.status());
@@ -178,5 +263,13 @@ mod tests {
         assert_eq!(sniff(b"\x89PNG....", ""), Some("image/png"));
         assert_eq!(sniff(b"<?xml?><svg>", "text/plain"), Some("image/svg+xml"));
         assert_eq!(sniff(b"<html>", "text/html"), None);
+    }
+
+    #[test]
+    fn blocks_ipv4_mapped_ipv6_ssrf() {
+        let meta = Url::parse("http://[::ffff:169.254.169.254]/latest").unwrap();
+        assert!(check_url(&meta, true).is_err());
+        let loopv6 = Url::parse("http://[::ffff:127.0.0.1]/").unwrap();
+        assert!(check_url(&loopv6, false).is_err());
     }
 }
