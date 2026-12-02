@@ -5,7 +5,7 @@ test('settings: ⌘, opens them; appearance is Auto by default and switches betw
   await setup(page, { server: /This device only/, password: 'ui-e2e-settings-pass-1' })
   await page.getByRole('button', { name: 'Open my vault' }).click()
 
-  await page.getByPlaceholder(/Search entries/).focus()
+  await page.getByLabel('Search').focus()
   await page.keyboard.press('ControlOrMeta+Comma')
   const appearance = page.getByRole('radiogroup', { name: 'Appearance' })
   await expect(appearance).toBeVisible()
