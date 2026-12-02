@@ -38,7 +38,7 @@ function Choice({ value, title, hint, icon }: { value: string; title: string; hi
   return (
     <Label
       htmlFor={`opt-${value}`}
-      className="hover:bg-accent/40 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 flex cursor-pointer items-start gap-3 rounded-xl border p-4 font-normal"
+      className="hover:bg-accent/40 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 font-normal"
     >
       <RadioGroupItem value={value} id={`opt-${value}`} className="mt-0.5" />
       <div className="flex-1 space-y-0.5">
@@ -153,9 +153,9 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
   }
 
   return (
-    <div className={cn('flex min-h-screen items-center justify-center', desktopLayout ? 'pt-6' : 'p-6')}>
+    <div className={cn('flex items-center justify-center', desktopLayout ? 'min-h-full pt-7 pb-2' : 'min-h-screen p-6')}>
       <div className={cn('w-full max-w-xl', !desktopLayout && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}>
-        <div className="flex items-center justify-between border-b px-8 py-5">
+        <div className="flex items-center justify-between border-b px-8 py-4">
           <Brand />
           {idx > 0 && (
             <div className="flex gap-1.5" aria-label={`step ${idx} of ${steps.length - 1}`}>
@@ -166,7 +166,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
           )}
         </div>
 
-        <div className="space-y-6 px-8 py-7">
+        <div className="space-y-5 px-8 py-5">
           {step === 'welcome' && (
             <>
               <div className="space-y-3">
@@ -232,7 +232,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                 </div>
               )}
               {identity === 'ring' && (
-                <div className="flex flex-col items-center gap-3 rounded-xl border p-5">
+                <div className="flex flex-col items-center gap-2.5 rounded-xl border p-4">
                   {!ring && !error && <Loader2Icon className="text-muted-foreground size-6 animate-spin" />}
                   {!ring && error && (
                     <>
@@ -242,7 +242,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                   )}
                   {ring && (
                     <>
-                      <img src={`data:image/svg+xml;utf8,${encodeURIComponent(ring.svg)}`} alt="Pubky Ring QR code" className="size-56 rounded-lg bg-white p-2" />
+                      <img src={`data:image/svg+xml;utf8,${encodeURIComponent(ring.svg)}`} alt="Pubky Ring QR code" className="size-44 rounded-lg bg-white p-2" />
                       {ring.pubky ? (
                         <p className="text-primary-ink flex items-center gap-2 text-sm"><CheckIcon className="size-4" />Approved in Ring</p>
                       ) : ring.error ? (
@@ -401,9 +401,9 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t px-8 py-5">
+        <div className="flex items-center justify-between border-t px-8 py-4">
           {idx > 0 && step !== 'working' ? (
-            <Button variant="ghost" onClick={() => setStep(steps[idx - 1])}>
+            <Button variant="ghost" className="-ml-2.5" onClick={() => setStep(steps[idx - 1])}>
               <ArrowLeftIcon />
               Back
             </Button>

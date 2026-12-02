@@ -502,7 +502,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                   <SelectTrigger size="sm" className="h-6 w-auto max-w-28 gap-1 px-2 text-[11px]" data-testid="vault-switcher" aria-label="Switch vault">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent align="end">
                     {(state.vaults && state.vaults.length > 0 ? state.vaults : [state.vault]).map((v) => (
                       <SelectItem key={v} value={v}>
                         {v}
@@ -573,7 +573,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
               </div>
               {visible.length > 0 && (
                 <p className="text-muted-foreground truncate border-t px-4 py-1.5 text-[11px]" data-testid="key-hints">
-                  ↑↓ move · {mini ? '←→ close/open · ' : ''}{desktopLayout ? `F ${mini ? 'full' : 'mini'} · ` : ''}{mod}C password · {mod}B username · {mod}T code
+                  ↑↓ move · {mini ? '←→ open · ' : ''}{desktopLayout ? `F ${mini ? 'full' : 'mini'} · ` : ''}{mod}C pass · {mod}B user · {mod}T code
                 </p>
               )}
             </section>

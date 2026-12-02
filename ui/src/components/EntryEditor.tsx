@@ -23,7 +23,7 @@ function SecretInput({ value, onChange, ...props }: { value: string; onChange: (
     <Textarea
       {...props}
       rows={Math.min(8, value.split('\n').length)}
-      className="max-h-48 min-h-9 flex-1 resize-none font-mono break-all"
+      className="max-h-48 min-h-8 flex-1 resize-none py-1.5 font-mono break-all"
       value={value}
       onChange={(x) => onChange(x.target.value)}
       autoComplete="off"
@@ -115,6 +115,7 @@ export function EntryEditor({
   }
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl"
@@ -142,7 +143,7 @@ export function EntryEditor({
                 title="Choose icon"
                 data-testid="icon-button"
               >
-                <EntryIcon src={icon === undefined ? iconSrc : icon} title={e.title} className="size-9" />
+                <EntryIcon src={icon === undefined ? iconSrc : icon} title={e.title} className="size-8" />
               </button>
               <Input id="title" autoFocus value={e.title} onChange={(x) => set('title', x.target.value)} placeholder="GitHub" />
             </div>
@@ -192,11 +193,11 @@ export function EntryEditor({
               <div key={i} className="flex items-start gap-2">
                 <Input aria-label="Field name" placeholder="api_key" value={f.name} onChange={(x) => setField(i, { name: x.target.value })} className="w-40" />
                 <SecretInput aria-label="Field value" value={f.value} onChange={(v) => setField(i, { value: v })} />
-                <Label className="text-muted-foreground flex h-9 items-center gap-1.5 text-xs font-normal" title="Protected fields are encrypted in memory and hidden by default">
+                <Label className="text-muted-foreground flex h-8 items-center gap-1.5 text-xs font-normal" title="Protected fields are encrypted in memory and hidden by default">
                   <Switch checked={f.protected} onCheckedChange={(v) => setField(i, { protected: v })} />
                   secret
                 </Label>
-                <Button variant="ghost" size="icon-sm" className="mt-1" aria-label="Remove field" onClick={() => set('fields', e.fields.filter((_, j) => j !== i))}>
+                <Button variant="ghost" size="icon-sm" aria-label="Remove field" onClick={() => set('fields', e.fields.filter((_, j) => j !== i))}>
                   <XIcon />
                 </Button>
               </div>
@@ -254,14 +255,15 @@ export function EntryEditor({
           </Button>
         </DialogFooter>
       </DialogContent>
-      <IconPicker
-        open={picking}
-        url={e.url}
-        title={e.title}
-        hasIcon={icon === undefined ? !!iconSrc : !!icon}
-        onClose={() => setPicking(false)}
-        onPick={setIcon}
-      />
     </Dialog>
+    <IconPicker
+      open={picking}
+      url={e.url}
+      title={e.title}
+      hasIcon={icon === undefined ? !!iconSrc : !!icon}
+      onClose={() => setPicking(false)}
+      onPick={setIcon}
+    />
+    </>
   )
 }

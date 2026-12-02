@@ -91,10 +91,15 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
   }
 
   return (
-    <div className={cn('flex min-h-screen items-center justify-center', desktopLayout ? 'pt-6' : 'p-6')}>
+    <div className={cn('flex items-center justify-center', desktopLayout ? 'min-h-full pt-8 pb-2' : 'min-h-screen p-6')}>
       <form
         onSubmit={submit}
-        className={cn('w-full max-w-sm space-y-6 p-8', !desktopLayout && 'bg-card surface glint rounded-2xl border border-transparent shadow-2xl shadow-black/10 dark:shadow-black/40')}
+        className={cn(
+          'w-full max-w-sm',
+          desktopLayout
+            ? 'space-y-4 px-7 py-5'
+            : 'bg-card surface glint space-y-5 rounded-2xl border border-transparent p-7 shadow-2xl shadow-black/10 dark:shadow-black/40',
+        )}
       >
         <Brand />
         <div className="space-y-1">
@@ -199,8 +204,8 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
             <AlertDialogTitle>Archive current vaults and start setup over?</AlertDialogTitle>
             <AlertDialogDescription>
               Your current config and KDBX files are moved safely into a timestamped backup folder inside{' '}
-              <code>{state.home}/backups</code> (nothing is deleted), then Pubkeychain returns to the setup wizard so
-              you can open another database or set up a new Pubky identity.
+              <code className="break-all">{state.home}/backups</code> (nothing is deleted), then Pubkeychain returns to
+              the setup wizard so you can open another database or set up a new Pubky identity.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

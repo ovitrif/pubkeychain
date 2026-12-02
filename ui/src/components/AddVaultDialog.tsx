@@ -130,7 +130,7 @@ export function AddVaultDialog({
                 }
               }}
             />
-            <Button type="button" variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>
+            <Button type="button" variant="ghost" size="sm" className="-ml-2.5" onClick={() => fileRef.current?.click()}>
               <UploadIcon />
               {imp ? `Importing ${imp.name}` : 'Import .kdbx (optional)'}
             </Button>

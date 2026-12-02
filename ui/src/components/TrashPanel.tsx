@@ -79,7 +79,7 @@ export function TrashPanel({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-8" data-testid="trash-panel">
+    <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-8" data-testid="trash-panel">
       <div className="space-y-1">
         <h2 className="text-xl font-semibold">Trash</h2>
         <p className="text-muted-foreground text-sm">

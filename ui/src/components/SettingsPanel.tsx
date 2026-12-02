@@ -56,12 +56,12 @@ function lastSync(s: string | null | undefined) {
 
 function Item({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-6 py-4">
+    <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0">
         <p className="text-sm font-medium">{title}</p>
         {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="min-w-0 sm:shrink-0">{children}</div>
     </div>
   )
 }
@@ -326,7 +326,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
   const hs = state.homeserver_key ?? state.homeserver ?? ''
   const isSynced = !!(state.synced || state.auto_sync)
   return (
-    <div className="mx-auto max-w-3xl space-y-8 p-8" data-testid="settings-panel">
+    <div className="mx-auto max-w-3xl space-y-8 p-4 sm:p-8" data-testid="settings-panel">
       <h2 className="text-xl font-semibold">Settings</h2>
 
       <section className="space-y-1">
@@ -396,10 +396,12 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             hint={
               state.vaults && state.vaults.length > 1
                 ? `Active: ${state.vault ?? 'main'}${state.default_vault ? ` · default for CLI: ${state.default_vault}` : ''}`
-                : 'Keep separate KeePass files under the same Pubky identity'
+                : state.pubky
+                  ? 'Keep separate KeePass files under the same Pubky identity'
+                  : 'Keep separate KeePass files on this device'
             }
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {state.vaults && state.vaults.length > 1 && (
                 <Select
                   value={state.vault ?? 'main'}
@@ -413,7 +415,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
                     }
                   }}
                 >
-                  <SelectTrigger className="w-32" data-testid="settings-vault-select" aria-label="Active vault">
+                  <SelectTrigger className="w-36" data-testid="settings-vault-select" aria-label="Active vault">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -514,8 +516,8 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             </Button>
           </Item>
           <Item title="File & backup" hint="A standard KDBX 4 file; open it in any KeePass app">
-            <div className="flex items-center gap-1.5">
-              <code className="max-w-56 truncate text-xs" title={state.vault_path}>{state.vault_path}</code>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <code className="max-w-full truncate text-xs sm:max-w-56" title={state.vault_path}>{state.vault_path}</code>
               {state.vault_path && (
                 <Button
                   variant="ghost"
@@ -532,7 +534,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             </div>
           </Item>
           <Item title="Start over" hint="Archive current vaults into backups/ and return to the setup wizard">
-            <Button variant="ghost" size="sm" onClick={() => setResetProfileOpen(true)} data-testid="settings-start-over">
+            <Button variant="outline" size="sm" onClick={() => setResetProfileOpen(true)} data-testid="settings-start-over">
               <RotateCcwIcon />Start over…
             </Button>
           </Item>
@@ -593,7 +595,8 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             <AlertDialogTitle>Archive current vaults and start setup over?</AlertDialogTitle>
             <AlertDialogDescription>
               Your current config and KDBX files are moved safely into a timestamped backup folder inside{' '}
-              <code>{state.home}/backups</code> (nothing is deleted), then Pubkeychain returns to the setup wizard.
+              <code className="break-all">{state.home}/backups</code> (nothing is deleted), then Pubkeychain returns to
+              the setup wizard.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

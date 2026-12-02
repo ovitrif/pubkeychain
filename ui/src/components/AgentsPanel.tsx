@@ -24,17 +24,19 @@ const SNIPPETS: Record<string, { label: string; code: string }> = {
 
 function Code({ code }: { code: string }) {
   return (
-    <div className="bg-muted relative rounded-lg">
+    <div className="bg-muted relative overflow-hidden rounded-lg">
       <pre className="overflow-x-auto p-4 pr-12 font-mono text-xs leading-relaxed">{code}</pre>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="bg-muted/90 hover:bg-muted absolute top-2 right-2"
-        aria-label="Copy"
-        onClick={() => navigator.clipboard.writeText(code.replace(/^(\/\/|#) .*\n/, '')).then(() => toast('Copied'))}
-      >
-        <CopyIcon />
-      </Button>
+      <div className="from-muted via-muted/95 pointer-events-none absolute top-0 right-0 flex items-start bg-linear-to-l to-transparent pt-2 pr-2 pl-6">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="bg-muted hover:bg-accent pointer-events-auto"
+          aria-label="Copy"
+          onClick={() => navigator.clipboard.writeText(code.replace(/^(\/\/|#) .*\n/, '')).then(() => toast('Copied'))}
+        >
+          <CopyIcon />
+        </Button>
+      </div>
     </div>
   )
 }
@@ -65,7 +67,7 @@ export function AgentsPanel({ state }: { state: AppState }) {
 
   const serving = state.agent.running
   return (
-    <div className="mx-auto max-w-3xl space-y-8 p-8" data-testid="agents-panel">
+    <div className="mx-auto max-w-3xl space-y-8 p-4 sm:p-8" data-testid="agents-panel">
       <div className="flex items-start gap-4">
         <div className="bg-primary/10 rounded-xl p-3"><BotIcon className="text-primary-ink size-6" /></div>
         <div className="flex-1 space-y-1">
@@ -98,7 +100,7 @@ export function AgentsPanel({ state }: { state: AppState }) {
       <div className="space-y-3">
         <h3 className="font-medium">Connect an agent</h3>
         <Tabs defaultValue="cli">
-          <TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto">
             {Object.entries(SNIPPETS).map(([k, s]) => <TabsTrigger key={k} value={k}>{s.label}</TabsTrigger>)}
           </TabsList>
           {Object.entries(SNIPPETS).map(([k, s]) => (
