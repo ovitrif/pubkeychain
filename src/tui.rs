@@ -283,7 +283,7 @@ impl App {
             }
             let unlocked = unlock::spawn_daemon(&cfg, &password, Duration::from_secs(ttl)).is_ok();
             Ok(Summary {
-                pubky: out.pubky,
+                pubky: out.pubky.unwrap_or_else(|| "(local only)".to_string()),
                 phrase: out.recovery_phrase,
                 vault: format!("{} ({})", cfg.vault_path.display(), out.vault_source),
                 sync: out.sync,

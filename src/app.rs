@@ -296,8 +296,15 @@ impl App {
             .unwrap_or(false);
         let invite = opt_str(params, "invite");
         let password: String = param(params, "password")?;
-        let kind = opt_str(params, "identity").unwrap_or_else(|| "new".into());
+        let kind = opt_str(params, "identity").unwrap_or_else(|| {
+            if offline {
+                "none".into()
+            } else {
+                "new".into()
+            }
+        });
         let identity = match kind.as_str() {
+            "none" => IdentityChoice::None,
             "new" => IdentityChoice::New { invite },
             "phrase" => IdentityChoice::Phrase {
                 phrase: Zeroizing::new(
@@ -369,14 +376,30 @@ impl App {
         Self::apply_homeserver(&mut cfg, params)?;
         let invite = opt_str(params, "invite");
         let old_keypair = identity::load_keypair()?;
-        let kind = opt_str(params, "identity").unwrap_or_else(|| "key".into());
+        let kind = opt_str(params, "identity").unwrap_or_else(|| {
+            if old_keypair.is_some() {
+                "key".into()
+            } else {
+                "new".into()
+            }
+        });
         let mut phrase = None;
+        let mut created_phrase = None;
         match kind.as_str() {
             "key" => {
-                let kp = old_keypair.clone().context("this device has no identity key; restore one or use Pubky Ring")?;
+                let kp = old_keypair.clone().context("this device has no identity key; create one, restore a phrase, or use Pubky Ring")?;
                 if identity::session(&cfg).await.is_err() {
                     identity::signup(&cfg, &kp, invite.as_deref()).await?;
                 }
+            }
+            "new" => {
+                let (words, kp) = identity::generate()?;
+                cfg.identity = Some(IdentityKind::Key);
+                cfg.pubky = Some(kp.public_key().to_string());
+                identity::signup(&cfg, &kp, invite.as_deref()).await?;
+                identity::store_keypair(&kp)?;
+                created_phrase = Some(words.clone());
+                phrase = Some(words);
             }
             "phrase" => {
                 let words = opt_str(params, "phrase").ok_or_else(|| anyhow!("enter the 12-word recovery phrase"))?;
@@ -386,7 +409,9 @@ impl App {
                 cfg.pubky = Some(kp.public_key().to_string());
                 if let Err(e) = onboard::adopt_keypair(&cfg, &kp, invite.as_deref()).await {
                     if let Some(old) = &old_keypair {
-                        identity::store_keypair(old)?;
+                        let _ = identity::store_keypair(old);
+                    } else {
+                        let _ = secrets::delete(secrets::IDENTITY_SECRET);
                     }
                     return Err(e);
                 }
@@ -415,10 +440,12 @@ impl App {
             Ok(m) => m,
             Err(e) => {
                 shared.lock().await.set_cfg(before);
-                if kind == "phrase"
-                    && let Some(old) = &old_keypair
-                {
-                    identity::store_keypair(old)?;
+                if matches!(kind.as_str(), "new" | "phrase") {
+                    if let Some(old) = &old_keypair {
+                        let _ = identity::store_keypair(old);
+                    } else {
+                        let _ = secrets::delete(secrets::IDENTITY_SECRET);
+                    }
                 }
                 return Err(e);
             }
@@ -437,7 +464,11 @@ impl App {
             }
         }
         self.inner.lock().await.ring = None;
-        Ok(json!({ "pubky": cfg.pubky, "sync": message }))
+        Ok(json!({
+            "pubky": cfg.pubky,
+            "sync": message,
+            "recovery_phrase": created_phrase.as_ref().map(|p| p.as_str()),
+        }))
     }
 
     async fn unlock(&self, params: &Value) -> Result<Value> {

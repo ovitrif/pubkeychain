@@ -235,10 +235,11 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
   const [connectOpen, setConnectOpen] = useState(false)
   const [connectServer, setConnectServer] = useState<'production' | 'staging' | 'custom'>('production')
   const [connectCustom, setConnectCustom] = useState('')
-  const [connectId, setConnectId] = useState<'key' | 'phrase' | 'ring'>('key')
+  const [connectId, setConnectId] = useState<'new' | 'key' | 'phrase' | 'ring'>(state.identity === 'key' ? 'key' : 'ring')
   const [connectPhrase, setConnectPhrase] = useState('')
   const [connectInvite, setConnectInvite] = useState('')
   const [connectRing, setConnectRing] = useState<{ url: string; svg: string; pubky?: string; error?: string }>()
+  const [connectCreatedPhrase, setConnectCreatedPhrase] = useState<string | null>(null)
   const [connectBusy, setConnectBusy] = useState(false)
   const [connectErr, setConnectErr] = useState<string>()
 
@@ -279,8 +280,12 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         invite: connectInvite.trim() || undefined,
       })
       toast.success(`Connected and synced (${r.sync})`)
-      setConnectOpen(false)
       refresh()
+      if (r.recovery_phrase) {
+        setConnectCreatedPhrase(r.recovery_phrase)
+      } else {
+        setConnectOpen(false)
+      }
     } catch (x) {
       setConnectErr(x instanceof Error ? x.message : String(x))
     } finally {
@@ -342,9 +347,18 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       <section className="space-y-1">
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Identity</h3>
         <div className="divide-y rounded-xl border px-4">
-          <Item title="Pubky" hint={state.identity === 'ring' ? 'Signed in with Pubky Ring' : 'Secret key on this device'}>
+          <Item
+            title="Pubky"
+            hint={
+              state.identity === 'ring'
+                ? 'Signed in with Pubky Ring'
+                : state.identity === 'key'
+                  ? 'Secret key on this device'
+                  : 'Local vault only — connect a Pubky identity anytime to sync'
+            }
+          >
             <div className="flex items-center gap-1.5">
-              <code className="max-w-72 truncate text-xs" data-testid="settings-pubky">{state.pubky ?? 'none'}</code>
+              <code className="max-w-72 truncate text-xs" data-testid="settings-pubky">{state.pubky ?? 'Not connected'}</code>
               {state.pubky && (
                 <Button
                   variant="ghost"
@@ -361,7 +375,18 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             {isSynced ? (
               <span className="text-sm">{HOMESERVERS[hs] ?? <code className="text-xs">{hs.slice(0, 16)}…</code>}</span>
             ) : (
-              <Button variant="outline" size="sm" onClick={() => { setConnectErr(undefined); setConnectRing(undefined); setConnectOpen(true) }} data-testid="connect-homeserver">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setConnectErr(undefined)
+                  setConnectRing(undefined)
+                  setConnectCreatedPhrase(null)
+                  setConnectId(state.identity === 'key' ? 'key' : 'ring')
+                  setConnectOpen(true)
+                }}
+                data-testid="connect-homeserver"
+              >
                 <CloudIcon />Connect…
               </Button>
             )}
@@ -673,9 +698,44 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         </DialogContent>
       </Dialog>
 
-      <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
+      <Dialog
+        open={connectOpen}
+        onOpenChange={(o) => {
+          setConnectOpen(o)
+          if (!o) {
+            setConnectCreatedPhrase(null)
+            setConnectErr(undefined)
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle>Connect to a Pubky homeserver</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{connectCreatedPhrase ? 'Save your recovery phrase' : 'Connect to a Pubky homeserver'}</DialogTitle></DialogHeader>
+          {connectCreatedPhrase ? (
+            <div className="space-y-4">
+              <p className="text-muted-foreground text-sm">
+                Your new Pubky identity is connected and syncing. Write these 12 words down — they restore your identity here or in Pubky Ring.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {connectCreatedPhrase.split(' ').map((w, i) => (
+                  <div key={i} className="bg-muted rounded-lg px-3 py-2 font-mono text-sm">
+                    <span className="text-muted-foreground mr-2 text-xs">{i + 1}</span>{w}
+                  </div>
+                ))}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => copySecret(connectCreatedPhrase).then(() => toast('Copied; the clipboard clears in 30 s'))}
+              >
+                <CopyIcon />Copy recovery phrase
+              </Button>
+              <DialogFooter>
+                <Button type="button" onClick={() => { setConnectCreatedPhrase(null); setConnectOpen(false) }}>Done</Button>
+              </DialogFooter>
+            </div>
+          ) : (
+          <>
           <form id="connect-form" className="space-y-4" onSubmit={submitConnect}>
             <div className="space-y-2">
               <Label>Homeserver</Label>
@@ -704,6 +764,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
                   <Label htmlFor="cid-key" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="cid-key" value="key" />Use this device's identity key</Label>
                 )}
                 <Label htmlFor="cid-ring" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="cid-ring" value="ring" />Sign in with Pubky Ring</Label>
+                <Label htmlFor="cid-new" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="cid-new" value="new" />Create a new identity</Label>
                 <Label htmlFor="cid-phrase" className="flex cursor-pointer items-center gap-2 font-normal"><RadioGroupItem id="cid-phrase" value="phrase" />Restore with a 12-word recovery phrase</Label>
               </RadioGroup>
             </div>
@@ -755,6 +816,8 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               Connect and sync
             </Button>
           </DialogFooter>
+          </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

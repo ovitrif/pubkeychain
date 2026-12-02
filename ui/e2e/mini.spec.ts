@@ -8,8 +8,7 @@ test.use({ viewport: { width: 400, height: 760 } })
 
 test('mini mode: QR screenshot drop, keyboard search, inline detail, copy shortcuts', async ({ page, pkc }) => {
   await page.goto(pkc.url)
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: MASTER })
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: MASTER })
   await page.getByRole('button', { name: 'Open my vault' }).click()
   await expect(page.getByText('Your vault is empty')).toBeVisible()
   await expect(page.getByTestId('nav-all')).toBeHidden()

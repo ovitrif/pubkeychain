@@ -67,16 +67,18 @@ export async function shot(page: Page, name: string) {
 /** Walk the setup wizard. */
 export async function setup(
   page: Page,
-  o: { server: RegExp; identity: RegExp; phrase?: string; invite?: string; importFile?: string; password: string; existing?: boolean },
+  o: { server: RegExp; identity?: RegExp; phrase?: string; invite?: string; importFile?: string; password: string; existing?: boolean },
 ) {
   await expect(page.getByRole('heading', { name: /agents can use, but never read/ })).toBeVisible()
   await page.getByRole('button', { name: 'Get started' }).click()
   await page.getByText(o.server).click()
   await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByText(o.identity).click()
-  if (o.phrase) await page.getByRole('textbox', { name: 'Recovery phrase' }).fill(o.phrase)
-  if (o.invite) await page.getByLabel(/Invite code/).fill(o.invite)
-  await page.getByRole('button', { name: 'Continue' }).click()
+  if (o.identity && !o.server.test('This device only')) {
+    await page.getByText(o.identity).click()
+    if (o.phrase) await page.getByRole('textbox', { name: 'Recovery phrase' }).fill(o.phrase)
+    if (o.invite) await page.getByLabel(/Invite code/).fill(o.invite)
+    await page.getByRole('button', { name: 'Continue' }).click()
+  }
   if (o.importFile) await page.getByTestId('import-file').setInputFiles(o.importFile)
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByLabel('Master password').fill(o.password)

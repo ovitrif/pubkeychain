@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use pubky::Keypair;
 use zeroize::Zeroizing;
 
@@ -11,6 +11,8 @@ use crate::vault::{self, Credentials};
 use crate::{identity, secrets, sync};
 
 pub enum IdentityChoice {
+    /// Local vault only: no Pubky identity yet; connect a homeserver and identity later.
+    None,
     /// Create a new pubky and sign it up with an invite code.
     New { invite: Option<String> },
     /// Restore from a 12-word recovery phrase (Pubky Ring compatible).
@@ -47,7 +49,7 @@ pub struct Plan {
 }
 
 pub struct Outcome {
-    pub pubky: String,
+    pub pubky: Option<String>,
     /// Present only when a new identity was created here.
     pub recovery_phrase: Option<Zeroizing<String>>,
     pub vault_source: &'static str,
@@ -83,6 +85,10 @@ pub async fn run(plan: Plan) -> Result<Outcome> {
     cfg.auto_sync = plan.sync;
     config::ensure_private_dir(&config::home()?)?;
 
+    if matches!(plan.identity, IdentityChoice::None) && plan.sync {
+        bail!("a Pubky identity is required to sync with a homeserver");
+    }
+
     // Validate password & any local import BEFORE generating keys or burning an invite code.
     let creds = Credentials {
         password: Some(plan.password.clone()),
@@ -100,9 +106,9 @@ pub async fn run(plan: Plan) -> Result<Outcome> {
             }
         }
         VaultChoice::Auto => {
-            // Only enforce minimum length up-front for brand-new identities; restored accounts
+            // Only enforce minimum length up-front for brand-new/local vaults; restored accounts
             // may be opening an existing remote vault with an older password.
-            if matches!(plan.identity, IdentityChoice::New { .. })
+            if matches!(plan.identity, IdentityChoice::New { .. } | IdentityChoice::None)
                 && plan.password.len() < 8
                 && plan.keyfile.is_none()
             {
@@ -117,6 +123,7 @@ pub async fn run(plan: Plan) -> Result<Outcome> {
     let mut recovery_phrase = None;
     let id_res: Result<()> = async {
         match &plan.identity {
+            IdentityChoice::None => {}
             IdentityChoice::New { invite } => {
                 let (phrase, kp) = identity::generate()?;
                 if plan.sync {
@@ -233,7 +240,7 @@ pub async fn run(plan: Plan) -> Result<Outcome> {
             });
         }
         Ok(Outcome {
-            pubky: cfg.pubky.clone().ok_or_else(|| anyhow!("no pubky"))?,
+            pubky: cfg.pubky.clone(),
             recovery_phrase,
             vault_source,
             sync: sync_msg,

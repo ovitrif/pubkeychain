@@ -24,16 +24,15 @@ import { api, copySecret, desktopLayout, external, fileToBase64 } from '@/lib/ap
 import { cn } from '@/lib/utils'
 
 type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working' | 'done'
-const STEPS: Step[] = ['welcome', 'server', 'identity', 'vault', 'password']
 
 const SERVERS = [
   { id: 'production', label: 'Pubky production', hint: 'homeserver.pubky.app' },
   { id: 'staging', label: 'Pubky staging', hint: 'Test accounts and development' },
   { id: 'custom', label: 'Your own homeserver', hint: 'Paste its public key' },
-  { id: 'local', label: 'This device only', hint: 'No sync; add a homeserver later' },
+  { id: 'local', label: 'This device only', hint: 'No sync or Pubky identity needed; connect later' },
 ]
 
-type Outcome = { pubky: string; recovery_phrase: string | null; vault_source: string; sync: string | null }
+type Outcome = { pubky: string | null; recovery_phrase: string | null; vault_source: string; sync: string | null }
 
 function Choice({ value, title, hint, icon }: { value: string; title: string; hint: string; icon?: React.ReactNode }) {
   return (
@@ -70,13 +69,12 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
   const fileRef = useRef<HTMLInputElement>(null)
 
   const offline = server === 'local'
+  const steps: Step[] = offline
+    ? ['welcome', 'server', 'vault', 'password']
+    : ['welcome', 'server', 'identity', 'vault', 'password']
   const homeserver = server === 'custom' ? customKey.trim() : offline ? 'production' : server
-  const existing = identity !== 'new' || !!importFile
-  const idx = STEPS.indexOf(step)
-
-  useEffect(() => {
-    if (offline && identity === 'ring') setIdentity('new')
-  }, [offline, identity])
+  const existing = (!offline && identity !== 'new') || !!importFile
+  const idx = steps.indexOf(step)
 
   useEffect(() => setRing(undefined), [homeserver])
 
@@ -131,9 +129,9 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
     try {
       const out = await api.setup({
         homeserver,
-        identity,
-        phrase: identity === 'phrase' ? phrase : undefined,
-        invite: invite.trim() || undefined,
+        identity: offline ? 'none' : identity,
+        phrase: !offline && identity === 'phrase' ? phrase : undefined,
+        invite: !offline ? invite.trim() || undefined : undefined,
         password,
         import_b64: importFile ? await fileToBase64(importFile) : undefined,
         offline,
@@ -151,7 +149,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
 
   function next() {
     if (step === 'password') return run()
-    setStep(STEPS[idx + 1])
+    setStep(steps[idx + 1])
   }
 
   return (
@@ -160,8 +158,8 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
         <div className="flex items-center justify-between border-b px-8 py-5">
           <Brand />
           {idx > 0 && (
-            <div className="flex gap-1.5" aria-label={`step ${idx} of ${STEPS.length - 1}`}>
-              {STEPS.slice(1).map((s, i) => (
+            <div className="flex gap-1.5" aria-label={`step ${idx} of ${steps.length - 1}`}>
+              {steps.slice(1).map((s, i) => (
                 <div key={s} className={`h-1.5 w-8 rounded-full ${i < idx ? 'bg-primary' : 'bg-muted'}`} />
               ))}
             </div>
@@ -265,7 +263,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold">Your vault</h2>
                 <p className="text-muted-foreground text-sm">
-                  {identity === 'new'
+                  {offline || identity === 'new'
                     ? 'Start empty, or bring a KeePass file you already use.'
                     : 'If this identity already has a vault on the homeserver it is downloaded. You can also import a KeePass file.'}
                 </p>
@@ -273,7 +271,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               <div className="flex items-center gap-3 rounded-xl border p-4">
                 <UploadIcon className="text-muted-foreground size-5" />
                 <div className="flex-1 text-sm">
-                  {importFile ? <span className="font-medium">{importFile.name}</span> : <span className="text-muted-foreground">No file: {identity === 'new' ? 'start with an empty vault' : 'use the synced vault or start empty'}</span>}
+                  {importFile ? <span className="font-medium">{importFile.name}</span> : <span className="text-muted-foreground">No file: {offline || identity === 'new' ? 'start with an empty vault' : 'use the synced vault or start empty'}</span>}
                 </div>
                 <input ref={fileRef} type="file" accept=".kdbx" className="hidden" data-testid="import-file" onChange={(e) => setImportFile(e.target.files?.[0])} />
                 {importFile ? (
@@ -346,23 +344,25 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                 <h2 className="text-lg font-semibold">You're set</h2>
                 <p className="text-muted-foreground text-sm">
                   Vault {outcome.vault_source === 'homeserver' ? 'restored from the homeserver' : outcome.vault_source === 'imported' ? 'imported' : 'created'}
-                  {outcome.sync ? `, ${outcome.sync}` : ''}.
+                  {outcome.sync ? `, ${outcome.sync}` : outcome.pubky ? '' : ' locally. Connect a Pubky identity and homeserver anytime in Settings'}.
                 </p>
               </div>
-              <div className="space-y-1">
-                <Label>Your pubky</Label>
-                <div className="bg-muted flex items-center gap-2 rounded-lg p-3">
-                  <p className="flex-1 font-mono text-xs break-all" data-testid="pubky">{outcome.pubky}</p>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Copy pubky"
-                    onClick={() => navigator.clipboard.writeText(outcome.pubky).then(() => toast('Pubky copied'))}
-                  >
-                    <CopyIcon />
-                  </Button>
+              {outcome.pubky && (
+                <div className="space-y-1">
+                  <Label>Your pubky</Label>
+                  <div className="bg-muted flex items-center gap-2 rounded-lg p-3">
+                    <p className="flex-1 font-mono text-xs break-all" data-testid="pubky">{outcome.pubky}</p>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Copy pubky"
+                      onClick={() => navigator.clipboard.writeText(outcome.pubky ?? '').then(() => toast('Pubky copied'))}
+                    >
+                      <CopyIcon />
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
               {outcome.recovery_phrase && (
                 <div className="space-y-3">
                   <Label className="flex items-center gap-2"><KeyRoundIcon className="size-4" />Recovery phrase</Label>
@@ -396,7 +396,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
 
         <div className="flex items-center justify-between border-t px-8 py-5">
           {idx > 0 && step !== 'working' ? (
-            <Button variant="ghost" onClick={() => setStep(STEPS[idx - 1])}>
+            <Button variant="ghost" onClick={() => setStep(steps[idx - 1])}>
               <ArrowLeftIcon />
               Back
             </Button>

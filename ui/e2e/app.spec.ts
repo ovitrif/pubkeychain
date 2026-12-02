@@ -6,11 +6,8 @@ const MASTER = 'ui-e2e-master-pass-1'
 test('local vault: setup, entries, TOTP, attachments, agents, lock', async ({ page, pkc }) => {
   await page.goto(pkc.url)
   await shot(page, '01-welcome')
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: MASTER })
-  const words = await page.getByTestId('phrase').locator('div').allTextContents()
-  expect(words).toHaveLength(12)
-  await shot(page, '02-recovery-phrase')
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: MASTER })
+  await expect(page.getByTestId('phrase')).toHaveCount(0)
   await page.getByRole('button', { name: 'Open my vault' }).click()
   await expect(page.getByText('Your vault is empty')).toBeVisible()
 
@@ -87,9 +84,10 @@ test('local vault: setup, entries, TOTP, attachments, agents, lock', async ({ pa
   await page.getByRole('alertdialog').getByRole('button', { name: 'Restore' }).click()
   await expect(view.getByTestId('entry-title')).toHaveText('GitHub Work')
 
-  // Settings show the identity.
+  // Local-only vault shows no Pubky identity yet and offers Connect….
   await page.getByTestId('nav-settings').click()
-  await expect(page.getByTestId('settings-pubky')).toHaveText(/^pubky/)
+  await expect(page.getByTestId('settings-pubky')).toHaveText('Not connected')
+  await expect(page.getByTestId('connect-homeserver')).toBeVisible()
   await shot(page, '06-settings')
 
   // Lock: the app and agents lose access; a wrong password is refused.
@@ -115,12 +113,10 @@ test('import a KeePass file', async ({ page, pkc }) => {
   await page.goto(pkc.url)
   await setup(page, {
     server: /This device only/,
-    identity: /Create a new identity/,
     importFile: path.join(FIXTURES, 'test_db_with_password.kdbx'),
     password: 'demopass',
     existing: true,
   })
-  await page.getByText('I wrote it down').click()
   await page.getByRole('button', { name: 'Open my vault' }).click()
   await expect(page.getByTestId('entry-list').locator('button').first()).toBeVisible()
   const n = await page.getByTestId('entry-list').locator('button').count()

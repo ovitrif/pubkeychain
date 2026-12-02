@@ -13,11 +13,10 @@ test('setup offers Pubky Ring first, with its QR already open', async ({ page, p
   await expect(page.getByText('Scan with Pubky Ring and approve')).toBeVisible()
   await shot(page, '02-ring-qr')
 
-  // Without a homeserver there is no Ring option, and a new identity is preselected.
+  // Without a homeserver, the Pubky identity step is skipped and setup goes straight to Your vault.
   await page.getByRole('button', { name: 'Back' }).click()
   await page.getByText(/This device only/).click()
   await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Your vault' })).toBeVisible()
   await expect(page.getByText('Sign in with Pubky Ring')).toHaveCount(0)
-  await expect(radios.first()).toHaveAccessibleName(/Create a new identity/)
-  await expect(radios.first()).toBeChecked()
 })

@@ -2,8 +2,7 @@ import { expect, setup, test } from './pkc'
 
 test('settings: ⌘, opens them; appearance is Auto by default and switches between Auto, Light and Dark', async ({ page, pkc }) => {
   await page.goto(pkc.url)
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: 'ui-e2e-settings-pass-1' })
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: 'ui-e2e-settings-pass-1' })
   await page.getByRole('button', { name: 'Open my vault' }).click()
 
   await page.getByPlaceholder(/Search entries/).focus()

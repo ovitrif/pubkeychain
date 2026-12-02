@@ -2,8 +2,7 @@ import { expect, setup, shot, test } from './pkc'
 
 test('entry icons: gallery pick, website icon on save, fetch missing', async ({ page, pkc }) => {
   await page.goto(pkc.url)
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: 'ui-e2e-icons-pass-1' })
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: 'ui-e2e-icons-pass-1' })
   await page.getByRole('button', { name: 'Open my vault' }).click()
 
   // Gallery: search, tint, pick.

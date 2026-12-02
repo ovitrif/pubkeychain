@@ -4,8 +4,7 @@ const MASTER = 'ui-e2e-reg-pass-1'
 
 test('malformed and javascript URLs render safely without crashing the app', async ({ page, pkc }) => {
   await page.goto(pkc.url)
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: MASTER })
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: MASTER })
   await page.getByRole('button', { name: 'Open my vault' }).click()
 
   // Entry with malformed URL text (e.g. imported from KeePass).
@@ -33,8 +32,7 @@ test('malformed and javascript URLs render safely without crashing the app', asy
 
 test('setting unlock TTL to Never keeps vault unlocked and renders Never in Agents', async ({ page, pkc }) => {
   await page.goto(pkc.url)
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: MASTER })
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: MASTER })
   await page.getByRole('button', { name: 'Open my vault' }).click()
 
   await page.getByTestId('nav-settings').click()
@@ -53,8 +51,7 @@ test('setting unlock TTL to Never keeps vault unlocked and renders Never in Agen
 
 test('offline settings, change master password, trash restore/purge, and search clear', async ({ page, pkc }) => {
   await page.goto(pkc.url)
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: MASTER })
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: MASTER })
   await page.getByRole('button', { name: 'Open my vault' }).click()
 
   // Offline vault must NOT show Sync button in header; Settings shows Connect… instead of Pubky staging.
@@ -79,12 +76,13 @@ test('offline settings, change master password, trash restore/purge, and search 
   await page.getByRole('button', { name: 'Unlock' }).click()
   await expect(page.getByTestId('nav-settings')).toBeVisible()
 
-  // Recovery phrase still decrypts under the rotated master password.
+  // Offline vault has no Pubky identity yet; Connect… offers Ring, Create a new identity, or Restore phrase.
   await page.getByTestId('nav-settings').click()
-  await page.getByRole('button', { name: 'Show', exact: true }).click()
-  await page.getByLabel('Confirm with your master password').fill(NEW_PASS)
-  await page.getByRole('dialog').getByRole('button', { name: 'Show', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Copy recovery phrase' })).toBeVisible()
+  await expect(page.getByTestId('settings-pubky')).toHaveText('Not connected')
+  await page.getByTestId('connect-homeserver').click()
+  await expect(page.getByText('Sign in with Pubky Ring')).toBeVisible()
+  await expect(page.getByText('Create a new identity')).toBeVisible()
+  await expect(page.getByText('Restore with a 12-word recovery phrase')).toBeVisible()
   await page.keyboard.press('Escape')
 
   // Create entry, validate reserved custom field rejection, save, search + clear, delete -> Trash -> Restore -> Purge.
@@ -129,8 +127,7 @@ test('offline settings, change master password, trash restore/purge, and search 
 
 test('multi-vault creation, switching in sidebar and unlock screen, and default selection', async ({ page, pkc }) => {
   await page.goto(pkc.url)
-  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: MASTER })
-  await page.getByText('I wrote it down').click()
+  await setup(page, { server: /This device only/, password: MASTER })
   await page.getByRole('button', { name: 'Open my vault' }).click()
 
   // Add an entry to main vault.

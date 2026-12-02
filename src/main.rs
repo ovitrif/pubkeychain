@@ -468,7 +468,7 @@ async fn real_main() -> Result<i32> {
                     invite: invite.clone(),
                 }
             } else {
-                IdentityChoice::New { invite: None }
+                IdentityChoice::None
             };
             let homeserver = if testnet && homeserver == "production" {
                 "testnet".to_string()
@@ -492,7 +492,11 @@ async fn real_main() -> Result<i32> {
                 sync: !offline,
             };
             let out = onboard::run(plan).await?;
-            println!("pubky:  {}", out.pubky);
+            if let Some(pk) = &out.pubky {
+                println!("pubky:  {pk}");
+            } else {
+                println!("pubky:  (none — local only)");
+            }
             println!(
                 "vault:  {} ({})",
                 Config::load()?.vault_path.display(),

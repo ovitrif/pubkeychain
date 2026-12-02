@@ -142,16 +142,16 @@ export const api = {
   ringPoll: () => call<{ status: 'pending' | 'approved' | 'failed'; pubky?: string; error?: string }>('setup.ring_poll'),
   setup: (p: {
     homeserver: string
-    identity: 'new' | 'phrase' | 'ring'
+    identity: 'none' | 'new' | 'phrase' | 'ring'
     phrase?: string
     invite?: string
     password: string
     import_b64?: string
     offline?: boolean
   }) =>
-    call<{ pubky: string; recovery_phrase: string | null; vault_source: string; sync: string | null }>('setup.run', p),
-  connect: (p: { homeserver: string; identity: 'key' | 'phrase' | 'ring'; phrase?: string; invite?: string }) =>
-    call<{ pubky: string; sync: string }>('connect', p),
+    call<{ pubky: string | null; recovery_phrase: string | null; vault_source: string; sync: string | null }>('setup.run', p),
+  connect: (p: { homeserver: string; identity: 'new' | 'key' | 'phrase' | 'ring'; phrase?: string; invite?: string }) =>
+    call<{ pubky: string; sync: string; recovery_phrase?: string | null }>('connect', p),
   unlock: (password: string) => call<{ unlocked: boolean; hosting_agent?: boolean; recovered?: boolean }>('unlock', { password }),
   lock: () => call('lock'),
   selectVault: (name: string) => call<{ vault: string; unlocked: boolean }>('vault.select', { name }),
