@@ -125,7 +125,7 @@ async function key(page: Page, combo: string, label: string, pause = 450) {
 
 const hold = (page: Page, ms: number) => page.waitForTimeout(ms)
 
-test('capture footage', async ({ page, pkc, browser }) => {
+test('capture footage', async ({ page, pkc }) => {
   fs.mkdirSync(OUT, { recursive: true })
   await page.addInitScript(OVERLAY)
   const rec = new Recorder(page)
@@ -139,7 +139,7 @@ test('capture footage', async ({ page, pkc, browser }) => {
   await expect(page.getByRole('heading', { name: /agents can use, but never read/ })).toBeVisible()
   await hold(page, 1600)
   await click(page, page.getByRole('button', { name: 'Get started' }))
-  await click(page, page.getByText('Pubky staging'))
+  await click(page, page.getByText('Pubky production'))
   await click(page, page.getByRole('button', { name: 'Continue' }))
   await expect(page.locator('svg').filter({ has: page.locator('path') }).first()).toBeVisible()
   await hold(page, 3200)
@@ -280,14 +280,15 @@ test('capture footage', async ({ page, pkc, browser }) => {
   await key(page, 'ArrowRight', '→  open', 2400)
   await rec.stop('08-mini')
 
-  // 9. The tray's standalone generator.
-  const gen = await browser.newPage({ viewport: { width: 380, height: 250 }, deviceScaleFactor: 2, colorScheme: 'dark' })
+  // 9. The tray's standalone generator (shares the browser context's HttpOnly session cookie).
+  const gen = await page.context().newPage()
+  await gen.setViewportSize({ width: 380, height: 250 })
+  await gen.emulateMedia({ colorScheme: 'dark' })
   await gen.addInitScript(OVERLAY)
-  await gen.goto(url.href)
-  await gen.evaluate(() => {
-    location.hash = 'generator'
-    location.reload()
-  })
+  const genUrl = new URL(url.origin)
+  genUrl.searchParams.set('chrome', 'desktop')
+  genUrl.hash = 'generator'
+  await gen.goto(genUrl.href)
   await gen.waitForLoadState('load')
   await expect(gen.getByText('Generate password')).toBeVisible()
   await gen.mouse.move(300, 200)
