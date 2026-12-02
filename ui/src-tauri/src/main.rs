@@ -180,9 +180,9 @@ fn main() {
                     let text = if !unlocked {
                         "Locked".to_string()
                     } else if state["agent"]["hosted"].as_bool().unwrap_or(false) {
-                        format!("Unlocked · {entries} · serving agents")
+                        format!("Unlocked — {entries} (serving agents)")
                     } else {
-                        format!("Unlocked · {entries}")
+                        format!("Unlocked — {entries}")
                     };
                     let hosted = state["agent"]["hosted"].as_bool().unwrap_or(false);
                     let _ = quit.set_text(if hosted { "Quit (stops agent access)" } else { "Quit" });

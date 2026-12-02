@@ -660,15 +660,15 @@ fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new(Line::from(spans)), steps_area);
 
     let help = match app.step {
-        Step::Welcome => "Enter start · q quit",
+        Step::Welcome => "Enter start   q quit",
         Step::Done | Step::AlreadySetUp => "Enter / q exit",
         Step::Working => "working…",
         Step::RingWait => "Esc cancel",
-        Step::Agents => "↑↓ choose · ←→/Space change · Enter finish · Esc back",
+        Step::Agents => "↑↓ choose   ←→/Space change   Enter finish   Esc back",
         Step::Homeserver | Step::Identity | Step::VaultChoice => {
-            "↑↓ choose · Enter select · Esc back"
+            "↑↓ choose   Enter select   Esc back"
         }
-        _ => "type · Enter continue · Esc back",
+        _ => "type   Enter continue   Esc back",
     };
     f.render_widget(Paragraph::new(help).style(Style::new().fg(DIM)), help_area);
 
@@ -798,7 +798,7 @@ fn draw_body(f: &mut Frame, app: &mut App, area: Rect) {
                                 .unwrap_or_default()
                         ),
                         "",
-                        "Useful commands:  pkc status · pkc unlock · pkc ls · pkc add · pkc mcp",
+                        "Useful commands: pkc status, pkc unlock, pkc ls, pkc add, pkc mcp",
                         "To start over, move the config directory away and run `pkc setup` again.",
                     ],
                 ))

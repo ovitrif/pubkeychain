@@ -55,7 +55,7 @@ export function AddVaultDialog({
         import_b64: imp?.b64,
         select: true,
       })
-      toast.success(r.sync ? `Vault ${r.name} ready · ${r.sync}` : `Vault ${r.name} ready`)
+      toast.success(r.sync ? `Vault ${r.name} ready (${r.sync})` : `Vault ${r.name} ready`)
       onOpenChange(false)
       reset()
       onCreated()

@@ -348,23 +348,35 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     return () => window.removeEventListener('keydown', on)
   }, [])
 
+  const pickerRow = (label: string, count: number, indent = 0) => (
+    <span className="flex w-full min-w-0 items-center justify-between gap-3">
+      <span
+        className="truncate [[data-slot=select-value]_&]:pl-0!"
+        style={indent ? { paddingLeft: `${indent * 0.75}rem` } : undefined}
+      >
+        {label}
+      </span>
+      <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{count}</span>
+    </span>
+  )
+
   const viewPicker = (
     <Select value={viewKey(view)} onValueChange={(k) => setView(keyView(k))}>
       <SelectTrigger size="sm" className="min-w-0 flex-1 border-none px-1 font-medium shadow-none" data-testid="view-picker">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value="all">All entries · {entries.length}</SelectItem>
-        <SelectItem value="totp">One-time codes · {entries.filter((e) => e.has_totp).length}</SelectItem>
+        <SelectItem value="all">{pickerRow('All entries', entries.length)}</SelectItem>
+        <SelectItem value="totp">{pickerRow('One-time codes', entries.filter((e) => e.has_totp).length)}</SelectItem>
         {groups.length > 0 && <SelectSeparator />}
         {groups.map((g) => (
           <SelectItem key={g} value={`group:${g}`}>
-            <span style={{ paddingLeft: `${(g.split('/').length - 1) * 0.75}rem` }}>{g.split('/').pop()} · {counts[g] ?? 0}</span>
+            {pickerRow(g.split('/').pop() ?? g, counts[g] ?? 0, g.split('/').length - 1)}
           </SelectItem>
         ))}
         <SelectSeparator />
         {((state.trash_count ?? 0) > 0 || view.kind === 'trash') && (
-          <SelectItem value="trash">Trash · {state.trash_count ?? 0}</SelectItem>
+          <SelectItem value="trash">{pickerRow('Trash', state.trash_count ?? 0)}</SelectItem>
         )}
         <SelectItem value="agents">Agents</SelectItem>
         <SelectItem value="settings">Settings</SelectItem>
@@ -572,9 +584,17 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                 ))}
               </div>
               {visible.length > 0 && (
-                <p className="text-muted-foreground truncate border-t px-4 py-1.5 text-[11px]" data-testid="key-hints">
-                  ↑↓ move · {mini ? '←→ open · ' : ''}{desktopLayout ? `F ${mini ? 'full' : 'mini'} · ` : ''}{mod}C pass · {mod}B user · {mod}T code
-                </p>
+                <div
+                  className="text-muted-foreground flex items-center gap-2.5 overflow-hidden border-t px-4 py-1.5 text-[11px] whitespace-nowrap"
+                  data-testid="key-hints"
+                >
+                  <span>↑↓ move</span>
+                  {mini && <span>←→ open</span>}
+                  {desktopLayout && <span>F {mini ? 'full' : 'mini'}</span>}
+                  <span>{mod}C pass</span>
+                  <span>{mod}B user</span>
+                  <span>{mod}T code</span>
+                </div>
               )}
             </section>
             {!mini && (

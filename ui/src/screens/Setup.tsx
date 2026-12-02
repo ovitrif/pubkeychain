@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils'
 type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working' | 'done'
 
 const SERVERS = [
-  { id: 'production', label: 'Pubky production', hint: 'Default homeserver · synced across your devices' },
+  { id: 'production', label: 'Pubky production', hint: 'Default homeserver, synced across your devices' },
   { id: 'staging', label: 'Pubky staging', hint: 'For testing and development' },
   { id: 'custom', label: 'Your own homeserver', hint: 'Enter its public key' },
   { id: 'local', label: 'This device only', hint: 'Stay local — connect Pubky later anytime' },

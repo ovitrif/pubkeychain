@@ -24,7 +24,7 @@ export function strength(pw: string): { score: number; label: string } {
 
 export function syncToast(prefix: string, sync: SyncResult) {
   if (!sync) toast.success(prefix)
-  else if (sync.ok) toast.success(`${prefix} · ${sync.message}`)
+  else if (sync.ok) toast.success(`${prefix} (${sync.message})`)
   else toast.warning(`${prefix}, sync failed (kept locally): ${sync.message}`)
 }
 

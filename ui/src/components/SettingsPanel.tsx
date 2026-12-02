@@ -289,7 +289,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       if (r.sync_error) {
         toast.warning(`Master password changed locally, sync failed: ${r.sync_error}`)
       } else {
-        toast.success(r.sync ? `Master password changed · ${r.sync}` : 'Master password changed')
+        toast.success(r.sync ? `Master password changed (${r.sync})` : 'Master password changed')
       }
       setPasswdOpen(false)
       setCurPw('')
@@ -395,7 +395,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             title="Vaults"
             hint={
               state.vaults && state.vaults.length > 1
-                ? `Active: ${state.vault ?? 'main'}${state.default_vault ? ` · default: ${state.default_vault}` : ''}`
+                ? `Active: ${state.vault ?? 'main'}${state.default_vault ? `, default: ${state.default_vault}` : ''}`
                 : 'Keep separate password vaults in this profile'
             }
           >
@@ -552,9 +552,10 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         </div>
       </section>
 
-      <p className="text-muted-foreground text-xs">
-        Pubkeychain {state.version} · {state.vault ?? 'main'}
-      </p>
+      <div className="text-muted-foreground flex items-center gap-3 text-xs">
+        <span>Pubkeychain {state.version}</span>
+        <span>{state.vault ?? 'main'}</span>
+      </div>
 
       <AddVaultDialog open={newVaultOpen} onOpenChange={setNewVaultOpen} onCreated={refresh} />
 

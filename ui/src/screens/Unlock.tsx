@@ -104,12 +104,11 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
         <Brand />
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">Unlock {vaultName}</h1>
-          <p className="text-muted-foreground text-sm">
-            {state.pubky ? <span className="font-mono">{shortPubky(state.pubky)}</span> : 'Local vault'}
-            {' · '}
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
+            <span>{state.pubky ? <span className="font-mono">{shortPubky(state.pubky)}</span> : 'Local vault'}</span>
             <span className="font-mono text-xs" title={state.vault_path}>{vaultFile}</span>
-            {state.agent.running && !state.agent.hosted && ' · agent running'}
-          </p>
+            {state.agent.running && !state.agent.hosted && <span className="text-xs">agent running</span>}
+          </div>
         </div>
         <div className="space-y-1.5">
           <Label>Database</Label>
