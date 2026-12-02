@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import {
   BotIcon,
+  ChevronDownIcon,
   CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
@@ -129,6 +130,7 @@ export function EntryView({
   const totp = useTotp(entry.uuid, !!entry.otp)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [cmdsOpen, setCmdsOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const parsedUrl = safeUrl(entry.url)
   const href = parsedUrl?.href
@@ -260,13 +262,19 @@ export function EntryView({
         </div>
 
         <div className="glint surface space-y-3 rounded-xl border border-transparent p-4">
-          <h3 className="flex items-center gap-2 text-sm font-medium"><BotIcon className="text-primary-ink size-4" />Agent access</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-medium"><BotIcon className="text-primary-ink size-4" />Agent access</h3>
+            <Button variant="ghost" size="xs" className="text-muted-foreground -mr-2" onClick={() => setCmdsOpen((o) => !o)}>
+              {cmdsOpen ? 'Hide commands' : 'CLI commands'}
+              <ChevronDownIcon className={cn('transition-transform', cmdsOpen && 'rotate-180')} />
+            </Button>
+          </div>
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">commands: {entry.policy.cmds?.join(', ') ?? 'any'}</Badge>
             <Badge variant="outline">hosts: {entry.policy.hosts?.join(', ') ?? (parsedUrl && bindToEntryHost ? 'website host' : 'any')}</Badge>
-            <Badge variant={entry.policy.reveal ? 'destructive' : 'outline'}>{entry.policy.reveal ? 'agents may read it' : 'never shown to agents'}</Badge>
+            <Badge variant={entry.policy.reveal ? 'destructive' : 'outline'}>{entry.policy.reveal ? 'agents may read it' : 'hidden from agents'}</Badge>
           </div>
-          {(() => {
+          {cmdsOpen && (() => {
             const field = mainSecret
             const ref = refFor(entry.path, field)
             const host = entry.policy.hosts?.find((h) => !h.includes('*')) ?? parsedUrl?.host

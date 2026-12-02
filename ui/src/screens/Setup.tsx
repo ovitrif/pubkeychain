@@ -26,10 +26,10 @@ import { cn } from '@/lib/utils'
 type Step = 'welcome' | 'server' | 'identity' | 'vault' | 'password' | 'working' | 'done'
 
 const SERVERS = [
-  { id: 'production', label: 'Pubky production', hint: 'homeserver.pubky.app' },
-  { id: 'staging', label: 'Pubky staging', hint: 'Test accounts and development' },
-  { id: 'custom', label: 'Your own homeserver', hint: 'Paste its public key' },
-  { id: 'local', label: 'This device only', hint: 'No sync or Pubky identity needed; connect later' },
+  { id: 'production', label: 'Pubky production', hint: 'Default homeserver · synced across your devices' },
+  { id: 'staging', label: 'Pubky staging', hint: 'For testing and development' },
+  { id: 'custom', label: 'Your own homeserver', hint: 'Enter its public key' },
+  { id: 'local', label: 'This device only', hint: 'Stay local — connect Pubky later anytime' },
 ]
 
 type Outcome = { pubky: string | null; recovery_phrase: string | null; vault_source: string; sync: string | null }
@@ -172,15 +172,14 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
               <div className="space-y-3">
                 <h1 className="text-2xl font-semibold tracking-tight">A keychain your agents can use, but never read</h1>
                 <p className="text-muted-foreground leading-relaxed">
-                  Pubkeychain keeps your passwords in a standard KeePass vault, encrypted on your device and synced
-                  through your Pubky identity. You browse and edit it here; your AI agents get secrets injected into
-                  commands and requests without ever seeing them.
+                  Keep your passwords in an encrypted KeePass vault on your device, with optional Pubky sync. Manage
+                  them here while your AI agents use secrets without ever seeing them.
                 </p>
               </div>
               <ul className="text-muted-foreground grid gap-2 text-sm">
-                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Opens in KeePassXC, Strongbox and KeeWeb</li>
-                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Restore anywhere with a 12-word phrase or Pubky Ring</li>
-                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Works with any agent through the pkc CLI, or over MCP</li>
+                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Stored in a standard KeePass file you own</li>
+                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />Restore anywhere with a recovery phrase or Pubky Ring</li>
+                <li className="flex gap-2"><CheckIcon className="text-primary-ink size-4 shrink-0" />AI agents use secrets without ever reading them</li>
               </ul>
             </>
           )}
@@ -286,7 +285,7 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                     Remove
                   </Button>
                 ) : (
-                  <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>Import .kdbx</Button>
+                  <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>Import KeePass file</Button>
                 )}
               </div>
             </>

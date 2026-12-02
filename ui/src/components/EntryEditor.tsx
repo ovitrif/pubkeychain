@@ -216,7 +216,7 @@ export function EntryEditor({
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="cmds">Only these commands</Label>
-                <Input id="cmds" value={cmds} onChange={(x) => setCmds(x.target.value)} placeholder="gh, git (empty: any)" />
+                <Input id="cmds" value={cmds} onChange={(x) => setCmds(x.target.value)} placeholder="Any command (or e.g. gh, git)" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="hosts">Only these hosts</Label>
@@ -226,7 +226,7 @@ export function EntryEditor({
             <label className="flex items-center justify-between gap-3 border-t pt-3">
               <div>
                 <p className="text-sm font-medium">Allow agents to read raw value</p>
-                <p className="text-muted-foreground text-xs">Lets <code>pkc get</code> print this entry without the master password (<code>pkc.reveal</code>)</p>
+                <p className="text-muted-foreground text-xs">Lets agents read this secret directly instead of keeping it hidden</p>
               </div>
               <Switch
                 checked={e.policy.reveal}

@@ -396,7 +396,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
           <SearchIcon className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
           <Input
             ref={search}
-            placeholder={mini ? 'Search' : `Search entries  (${mod}F)`}
+            placeholder={mini ? 'Search' : `Search  (${mod}F)`}
             className={cn('pl-9', query && 'pr-8')}
             value={query}
             onChange={(e) => {
@@ -442,7 +442,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                 <LockIcon />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Lock (agents lose access too)</TooltipContent>
+            <TooltipContent>Lock vault</TooltipContent>
           </Tooltip>
         </div>
       </header>

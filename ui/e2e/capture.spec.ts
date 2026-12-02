@@ -153,7 +153,7 @@ test('capture footage', async ({ page, pkc }) => {
   await click(page, page.getByRole('button', { name: 'Get started' }))
   await click(page, page.getByText('This device only'))
   await click(page, page.getByRole('button', { name: 'Continue' }))
-  await moveTo(page, page.getByRole('button', { name: 'Import .kdbx' }))
+  await moveTo(page, page.getByRole('button', { name: 'Import KeePass file' }))
   await page.getByTestId('import-file').setInputFiles(DEMO)
   await hold(page, 900)
   await click(page, page.getByRole('button', { name: 'Continue' }))

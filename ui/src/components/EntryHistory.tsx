@@ -130,7 +130,7 @@ export function EntryHistory({ entry, open, onOpenChange, onChanged }: { entry: 
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><HistoryIcon className="size-4" />History of {entry.title}</DialogTitle>
-            <DialogDescription>Every edit keeps the version before it, on this device and after sync merges.</DialogDescription>
+            <DialogDescription>Previous versions are saved automatically whenever you edit an entry.</DialogDescription>
           </DialogHeader>
           {versions && (
             <div className="space-y-2">

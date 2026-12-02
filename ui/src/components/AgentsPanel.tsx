@@ -17,9 +17,9 @@ const SNIPPETS: Record<string, { label: string; code: string }> = {
       'pkc totp Dev/AWS',
     ].join('\n'),
   },
-  cursor: { label: 'Cursor MCP', code: '// ~/.cursor/mcp.json\n{ "mcpServers": { "pkc": { "command": "pkc", "args": ["mcp"] } } }' },
-  claude: { label: 'Claude Code MCP', code: 'claude mcp add pkc -- pkc mcp' },
-  codex: { label: 'Codex MCP', code: '# ~/.codex/config.toml\n[mcp_servers.pkc]\ncommand = "pkc"\nargs = ["mcp"]' },
+  cursor: { label: 'Cursor', code: '// ~/.cursor/mcp.json\n{ "mcpServers": { "pkc": { "command": "pkc", "args": ["mcp"] } } }' },
+  claude: { label: 'Claude Code', code: 'claude mcp add pkc -- pkc mcp' },
+  codex: { label: 'Codex', code: '# ~/.codex/config.toml\n[mcp_servers.pkc]\ncommand = "pkc"\nargs = ["mcp"]' },
 }
 
 function Code({ code }: { code: string }) {
@@ -73,18 +73,17 @@ export function AgentsPanel({ state }: { state: AppState }) {
         <div className="flex-1 space-y-1">
           <h2 className="text-xl font-semibold">Agents</h2>
           <p className="text-muted-foreground text-sm">
-            While the vault is unlocked, agents on this computer can use secrets through <code>pkc</code>. They get
-            the result of a command or request with the secret redacted, never the secret itself.
+            While unlocked, AI agents on this device can use your secrets without ever seeing the raw values.
           </p>
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border p-4">
-          <p className="text-muted-foreground text-xs">Agent socket</p>
+          <p className="text-muted-foreground text-xs">Agent access</p>
           <p className="mt-1 flex items-center gap-2 font-medium" data-testid="agent-status">
             {serving ? <CheckCircle2Icon className="text-primary-ink size-4" /> : <CircleDashedIcon className="size-4" />}
-            {serving ? (state.agent.hosted ? 'Served by this app' : 'Served by pkc unlock') : 'Not running'}
+            {serving ? (state.agent.hosted ? 'Active (this app)' : 'Active (terminal)') : 'Inactive'}
           </p>
         </div>
         <div className="rounded-xl border p-4">

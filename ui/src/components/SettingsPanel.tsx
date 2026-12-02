@@ -167,12 +167,12 @@ function CliToolItem() {
 
   const hint = status.installed
     ? status.in_path
-      ? `Linked at ${status.installed_path}`
-      : `Linked at ${status.installed_path} (add its folder to PATH)`
-    : `Link bundled pkc CLI to ${status.target_path} for terminal and agent use`
+      ? `Installed at ${status.installed_path}`
+      : `Installed at ${status.installed_path} (add its folder to PATH)`
+    : `Install the pkc CLI at ${status.target_path} so terminal tools and agents can connect`
 
   return (
-    <Item title="Command-line tool (pkc)" hint={hint}>
+    <Item title="Command-line tool" hint={hint}>
       <Button variant="outline" size="sm" onClick={toggle} disabled={busy} data-testid="cli-tool-toggle">
         {busy ? <Loader2Icon className="animate-spin" /> : <TerminalIcon />}
         {status.installed ? 'Remove' : 'Install pkc'}
@@ -395,10 +395,8 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             title="Vaults"
             hint={
               state.vaults && state.vaults.length > 1
-                ? `Active: ${state.vault ?? 'main'}${state.default_vault ? ` · default for CLI: ${state.default_vault}` : ''}`
-                : state.pubky
-                  ? 'Keep separate KeePass files under the same Pubky identity'
-                  : 'Keep separate KeePass files on this device'
+                ? `Active: ${state.vault ?? 'main'}${state.default_vault ? ` · default: ${state.default_vault}` : ''}`
+                : 'Keep separate password vaults in this profile'
             }
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -467,7 +465,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             </div>
           </Item>
           {isSynced && (
-            <Item title="Sync" hint="After every change and every minute; offline edits merge once you're back online">
+            <Item title="Sync" hint="Syncs automatically; offline changes merge when you reconnect">
               <span className="text-muted-foreground text-sm" data-testid="settings-sync">{lastSync(state.last_sync)}</span>
             </Item>
           )}
@@ -515,7 +513,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               {fetching ? <Loader2Icon className="animate-spin" /> : <ImagesIcon />}Fetch missing
             </Button>
           </Item>
-          <Item title="File & backup" hint="A standard KDBX 4 file; open it in any KeePass app">
+          <Item title="File & backup" hint="Standard KeePass file — open it in any KeePass app">
             <div className="flex flex-wrap items-center gap-1.5">
               <code className="max-w-full truncate text-xs sm:max-w-56" title={state.vault_path}>{state.vault_path}</code>
               {state.vault_path && (
@@ -529,11 +527,11 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={backupVault} disabled={exporting} data-testid="backup-vault">
-                {exporting ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}Backup .kdbx
+                {exporting ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}Export backup
               </Button>
             </div>
           </Item>
-          <Item title="Start over" hint="Archive current vaults into backups/ and return to the setup wizard">
+          <Item title="Start over" hint="Back up your current vaults and return to setup">
             <Button variant="outline" size="sm" onClick={() => setResetProfileOpen(true)} data-testid="settings-start-over">
               <RotateCcwIcon />Start over…
             </Button>
@@ -545,17 +543,17 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Agents</h3>
         <div className="divide-y rounded-xl border px-4">
           <CliToolItem />
-          <Item title="One-time codes" hint="Let agents get TOTP codes with pkc totp">
+          <Item title="One-time codes" hint="Allow agents to request 2FA codes while unlocked">
             <Switch checked={!!state.allow_totp} onCheckedChange={(v) => set('allow_totp', String(v))} aria-label="One-time codes" />
           </Item>
-          <Item title="Bind secrets to their website" hint="pkc http only sends an entry's secret to its own website unless hosts are set">
-            <Switch checked={!!state.bind_to_entry_host} onCheckedChange={(v) => set('bind_to_entry_host', String(v))} aria-label="Bind secrets to their website" />
+          <Item title="Restrict secrets to their website" hint="Only send a secret to its saved website unless other hosts are allowed">
+            <Switch checked={!!state.bind_to_entry_host} onCheckedChange={(v) => set('bind_to_entry_host', String(v))} aria-label="Restrict secrets to their website" />
           </Item>
         </div>
       </section>
 
       <p className="text-muted-foreground text-xs">
-        pkc {state.version} · {state.shell} · {state.vault ?? 'main'} · {state.home}
+        Pubkeychain {state.version} · {state.vault ?? 'main'}
       </p>
 
       <AddVaultDialog open={newVaultOpen} onOpenChange={setNewVaultOpen} onCreated={refresh} />
@@ -592,11 +590,10 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       <AlertDialog open={resetProfileOpen} onOpenChange={setResetProfileOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Archive current vaults and start setup over?</AlertDialogTitle>
+            <AlertDialogTitle>Start setup over?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your current config and KDBX files are moved safely into a timestamped backup folder inside{' '}
-              <code className="break-all">{state.home}/backups</code> (nothing is deleted), then Pubkeychain returns to
-              the setup wizard.
+              Your current vaults and settings are safely backed up first (nothing is deleted), then Pubkeychain
+              returns to setup.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -605,14 +602,14 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               onClick={async () => {
                 try {
                   const r = await api.resetProfile()
-                  toast.success(`Previous vault archived to ${r.backup_dir}`)
+                  toast.success(`Previous vault backed up to ${r.backup_dir}`)
                   refresh()
                 } catch (e) {
                   toast.error(e instanceof Error ? e.message : String(e))
                 }
               }}
             >
-              Archive &amp; start over
+              Back up &amp; start over
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -106,7 +106,7 @@ export function OtpField({
       onDrop={onDrop}
       data-testid="otp-field"
     >
-      <Label htmlFor="otp">One-time code (TOTP)</Label>
+      <Label htmlFor="otp">One-time code</Label>
       <div className="flex gap-2">
         <Input
           id="otp"
@@ -114,7 +114,7 @@ export function OtpField({
           value={value}
           onChange={(x) => onChange(x.target.value)}
           onPaste={onPaste}
-          placeholder="otpauth://totp/… or a base32 secret"
+          placeholder="Paste setup key or QR link"
           autoComplete="off"
           spellCheck={false}
         />
@@ -141,7 +141,7 @@ export function OtpField({
         />
       </div>
       <p className="text-muted-foreground text-xs">
-        Drop or paste a screenshot of the QR code; it may include more than the code.
+        Drop or paste a QR screenshot — no need to crop it.
       </p>
     </div>
   )

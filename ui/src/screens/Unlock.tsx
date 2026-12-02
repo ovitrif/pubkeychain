@@ -191,8 +191,7 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
           </Button>
         </div>
         <p className="text-muted-foreground text-xs leading-relaxed">
-          Unlocking also lets your agents use secrets through <code>pkc run</code>, <code>pkc http</code>,{' '}
-          <code>pkc totp</code> and <code>pkc mcp</code> until the vault locks.
+          While unlocked, AI agents on this device can use your secrets without seeing them.
         </p>
       </form>
 
@@ -201,11 +200,10 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
       <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Archive current vaults and start setup over?</AlertDialogTitle>
+            <AlertDialogTitle>Start setup over?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your current config and KDBX files are moved safely into a timestamped backup folder inside{' '}
-              <code className="break-all">{state.home}/backups</code> (nothing is deleted), then Pubkeychain returns to
-              the setup wizard so you can open another database or set up a new Pubky identity.
+              Your current vaults and settings are safely backed up first (nothing is deleted), then Pubkeychain
+              returns to setup so you can open another vault or connect a different identity.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -214,14 +212,14 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
               onClick={async () => {
                 try {
                   const r = await api.resetProfile()
-                  toast.success(`Previous vault archived to ${r.backup_dir}`)
+                  toast.success(`Previous vault backed up to ${r.backup_dir}`)
                   onUnlocked()
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : String(err))
                 }
               }}
             >
-              Archive &amp; start over
+              Back up &amp; start over
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

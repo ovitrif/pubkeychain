@@ -83,7 +83,7 @@ export function TrashPanel({ onChanged }: { onChanged: () => void }) {
       <div className="space-y-1">
         <h2 className="text-xl font-semibold">Trash</h2>
         <p className="text-muted-foreground text-sm">
-          Deleted entries sit in the KeePass Recycle Bin until you restore them or delete them permanently.
+          Deleted entries stay here until you restore them or remove them permanently.
         </p>
       </div>
 

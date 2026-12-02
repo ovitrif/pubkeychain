@@ -22,7 +22,7 @@ test('local vault: setup, entries, TOTP, attachments, agents, lock', async ({ pa
   await expect(editor.getByTestId('generated')).not.toBeEmpty()
   await editor.getByRole('button', { name: 'Use this password' }).click()
   await expect(editor.getByLabel('Password', { exact: true })).not.toHaveValue('')
-  await editor.getByLabel('One-time code (TOTP)').fill('JBSWY3DPEHPK3PXP')
+  await editor.getByLabel('One-time code').fill('JBSWY3DPEHPK3PXP')
   await editor.getByRole('button', { name: 'Add field' }).click()
   await editor.getByLabel('Field name').fill('token')
   await editor.getByLabel('Field value').fill('ghp_ui_e2e_SECRET_42')
@@ -49,7 +49,7 @@ test('local vault: setup, entries, TOTP, attachments, agents, lock', async ({ pa
   expect(out.trim()).toBe('agent:[pkc:redacted]')
   expect(pkc.cli(['totp', 'Work/Dev/GitHub']).trim()).toMatch(/^\d{6}$/)
   await page.getByTestId('nav-agents').click()
-  await expect(page.getByTestId('agent-status')).toHaveText(/Served by this app/)
+  await expect(page.getByTestId('agent-status')).toHaveText(/Active \(this app\)/)
   await expect(page.getByTestId('audit')).toContainText('run:sh', { timeout: 10_000 })
   await shot(page, '05-agents')
 

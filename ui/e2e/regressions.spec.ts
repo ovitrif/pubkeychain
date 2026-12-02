@@ -226,6 +226,6 @@ test('unlock shows current database, adds vault from lock screen, backs up, remo
 
   // Start over from Unlock archives existing vaults safely and returns to Setup wizard.
   await page.getByTestId('unlock-start-over').click()
-  await page.getByRole('alertdialog').getByRole('button', { name: /Archive & start over/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /Back up & start over/ }).click()
   await expect(page.getByRole('heading', { name: /agents can use, but never read/ })).toBeVisible()
 })

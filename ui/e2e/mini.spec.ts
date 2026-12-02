@@ -38,7 +38,7 @@ test('mini mode: QR screenshot drop, keyboard search, inline detail, copy shortc
     dt.items.add(new File([blob], 'CleanShot 2026-10-10.png', { type: 'image/png' }))
     el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
   }, qr)
-  await expect(editor.getByLabel('One-time code (TOTP)')).toHaveValue(URI)
+  await expect(editor.getByLabel('One-time code')).toHaveValue(URI)
   await expect(editor.getByLabel('Title')).toHaveValue('GitHub')
   await expect(editor.getByLabel('Username')).toHaveValue('ovi@example.com')
   await editor.getByLabel('Password', { exact: true }).fill('gh-pass-123')
