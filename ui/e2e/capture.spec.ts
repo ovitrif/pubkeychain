@@ -166,7 +166,20 @@ test('capture footage', async ({ page, pkc }) => {
   await page.setViewportSize(MAIN)
   await hold(page, 800)
 
-  // 3. Website icons for every entry.
+  // 3. Website icons for every entry (demo.kdbx ships pre-populated, so clear website icons first for the clip).
+  await page.evaluate(async () => {
+    const call = (m: string, p: unknown = {}) =>
+      fetch(`/api/${m}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-pkc-request': '1' },
+        body: JSON.stringify(p),
+      }).then((r) => r.json())
+    const { result } = await call('entries')
+    for (const e of result.entries) {
+      if (e.url && /^https?:\/\//i.test(e.url)) await call('entry.set_icon', { id: e.uuid, png_b64: null })
+    }
+  })
   await rec.start('03-icons')
   await click(page, page.getByTestId('nav-settings'), 600)
   await click(page, page.getByTestId('fetch-icons'))
