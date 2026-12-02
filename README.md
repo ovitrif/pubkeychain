@@ -33,24 +33,27 @@ Homeservers: `--homeserver production` (default), `staging`, `testnet` or a raw 
 
 ## Web and desktop app
 
-The same app runs in a browser tab and as a desktop app. It covers setup (new identity, recovery phrase, Pubky Ring QR, KeePass import), browsing and search, entries with copy (30 s hash-checked clipboard auto-clear), reveal, live TOTP, custom fields and attachments, edit history diff and restore, Trash (restore and permanent delete), agent policies, the password generator, sync, offline-to-homeserver Connect, Change Master Password, settings, and the agent audit log with CLI and MCP snippets.
+The same app runs in a browser tab and as a desktop app. It covers setup (new identity, recovery phrase, Pubky Ring QR, KeePass import), browsing and search, multi-vault switching and creation, entries with copy (30 s hash-checked clipboard auto-clear), reveal, live TOTP, custom fields and attachments, edit history diff and restore, Trash (restore and permanent delete), agent policies, the password generator, sync, offline-to-homeserver Connect, Change Master Password, settings, and the agent audit log with CLI and MCP snippets.
 
 ```sh
-pkc web                 # opens http://127.0.0.1:<port>/#token=… in your browser
+pkc web                 # opens a single-use http://127.0.0.1:<port>/#code=… link
 pkc web --port 8787 --no-open
 ```
 
-`pkc web` only listens on 127.0.0.1. Each launch makes a new token that the URL carries, so other local pages and users can't call it, and the vault still needs the master password. Unlocking in the tab also serves agents (`pkc run`, `pkc http`, `pkc mcp`) until you lock it or stop `pkc web`; pass `--no-agent` to keep agents out.
+`pkc web` only listens on 127.0.0.1. On first load the page exchanges the single-use `#code=` fragment once for an `HttpOnly; SameSite=Strict` session cookie (scoped to `/api`) and burns the code immediately so shell history, process lists and browser history cannot replay it; API requests also verify loopback `Host`/`Origin` and `X-Pkc-Request: 1`, and the vault still needs the master password. Unlocking in the tab also serves agents (`pkc run`, `pkc http`, `pkc mcp`) until you lock it or stop `pkc web`; pass `--no-agent` to keep agents out.
 
-The desktop app (Tauri) is the same UI with no server. Build and install it:
+The desktop app (Tauri) is the same UI with no server. On macOS, `packaging/macos/dmg.sh` bundles the `pkc` CLI inside `Pubkeychain.app/Contents/MacOS/pkc` (installable to your `PATH` from **Settings → Agents → Install pkc**); on Linux, the Docker build and GitHub Release publish `.deb`/`.AppImage` alongside a standalone `pkc` binary. Build and install it:
 
 ```sh
 pnpm -C ui install
+cargo build --release --bin pkc
 pnpm -C ui exec tauri build --bundles app              # macOS: target/release/bundle/macos/Pubkeychain.app
-packaging/macos/dmg.sh                                 # optional .dmg in target/release/bundle/dmg/
+packaging/macos/dmg.sh                                 # bundles pkc + packs .dmg in target/release/bundle/dmg/
 cp -R target/release/bundle/macos/Pubkeychain.app /Applications/
-docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb and .AppImage
+docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb, .AppImage, and pkc
 ```
+
+Tagging `v*` triggers `.github/workflows/release.yml` to build and publish macOS `.dmg`, Linux `.deb`/`.AppImage`, standalone `pkc` archives and `SHA256SUMS.txt` on GitHub Releases. Homebrew formula and cask templates live in `packaging/homebrew/`.
 
 Builds are unsigned. On macOS, the first launch needs right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Pubkeychain.app` for a copied build.
 
@@ -189,7 +192,7 @@ PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" \
   cargo test --test e2e_staging               # live staging, with a signed-up disposable identity
 
 pkc web --port 8787 --no-open                # then: pnpm -C ui dev, and open
-                                             # http://localhost:5173/#token=<token pkc web printed>
+                                             # http://localhost:5173/#code=<code pkc web printed>
 pnpm -C ui exec tauri dev                    # desktop app with hot reload
 cargo build && pnpm -C ui e2e                # Playwright against pkc web (PKC_SHOTS=1 saves screenshots)
 PKC_STAGING_PHRASE="…" PKC_STAGING_PASSWORD="…" pnpm -C ui e2e e2e/staging.spec.ts

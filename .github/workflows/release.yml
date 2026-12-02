@@ -1,0 +1,164 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-tag:
+    name: Verify tag version
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check tag matches Cargo.toml and tauri.conf.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_ver="${GITHUB_REF_NAME#v}"
+          root_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          desktop_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' ui/src-tauri/Cargo.toml | head -1)
+          tauri_ver=$(node -e "console.log(require('./ui/src-tauri/tauri.conf.json').version)")
+          if [[ "$tag_ver" != "$root_ver" || "$tag_ver" != "$desktop_ver" || "$tag_ver" != "$tauri_ver" ]]; then
+            echo "Version mismatch: tag=$tag_ver root=$root_ver desktop=$desktop_ver tauri=$tauri_ver" >&2
+            exit 1
+          fi
+
+  build-macos:
+    name: macOS (arm64)
+    needs: [verify-tag]
+    if: always() && (needs.verify-tag.result == 'success' || needs.verify-tag.result == 'skipped')
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Install UI dependencies and build
+        run: |
+          pnpm -C ui install --frozen-lockfile
+          pnpm -C ui build
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build pkc CLI and Pubkeychain.app
+        run: |
+          cargo build --release --locked --bin pkc
+          pnpm -C ui exec tauri build --bundles app
+          packaging/macos/dmg.sh
+
+      - name: Package release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          cp target/release/bundle/dmg/Pubkeychain_${version}_*.dmg dist/
+          stage=$(mktemp -d)
+          cp target/release/pkc LICENSE README.md "$stage/"
+          tar -C "$stage" -czf "dist/pkc-v${version}-aarch64-apple-darwin.tar.gz" pkc LICENSE README.md
+          rm -rf "$stage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: dist/*
+
+  build-linux:
+    name: Linux (x86_64)
+    needs: [verify-tag]
+    if: always() && (needs.verify-tag.result == 'success' || needs.verify-tag.result == 'skipped')
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev libxdo-dev patchelf file
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      - name: Install UI dependencies and build
+        run: |
+          pnpm -C ui install --frozen-lockfile
+          pnpm -C ui build
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build pkc CLI and Linux desktop bundles
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          CI: "true"
+        run: |
+          cargo build --release --locked --bin pkc
+          pnpm -C ui exec tauri build --bundles deb,appimage
+
+      - name: Package release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          cp target/release/bundle/deb/*.deb dist/
+          cp target/release/bundle/appimage/*.AppImage dist/
+          stage=$(mktemp -d)
+          cp target/release/pkc LICENSE README.md "$stage/"
+          tar -C "$stage" -czf "dist/pkc-v${version}-x86_64-unknown-linux-gnu.tar.gz" pkc LICENSE README.md
+          rm -rf "$stage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x86_64
+          path: dist/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

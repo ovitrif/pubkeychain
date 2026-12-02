@@ -6,13 +6,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxdo-dev build-essential file patchelf xdg-utils curl ca-certificates \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y nodejs && rm -rf /var/lib/apt/lists/* \
-    && npm install -g pnpm@11
+    && npm install -g pnpm@12
 ENV APPIMAGE_EXTRACT_AND_RUN=1 CI=true
 WORKDIR /src
 COPY ui/package.json ui/pnpm-lock.yaml ui/
 RUN pnpm -C ui install --frozen-lockfile
 COPY . .
-RUN pnpm -C ui exec tauri build --bundles deb,appimage
+RUN cargo build --release --bin pkc && pnpm -C ui exec tauri build --bundles deb,appimage
 
 FROM scratch
-COPY --from=build /src/target/release/bundle/deb/*.deb /src/target/release/bundle/appimage/*.AppImage /
+COPY --from=build /src/target/release/bundle/deb/*.deb /src/target/release/bundle/appimage/*.AppImage /src/target/release/pkc /
