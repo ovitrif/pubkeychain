@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { CheckIcon, CloudIcon, CopyIcon, FolderPlusIcon, ImagesIcon, KeyRoundIcon, Loader2Icon, LockKeyholeIcon, TerminalIcon, UploadIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { CheckIcon, CloudIcon, CopyIcon, DownloadIcon, FolderPlusIcon, ImagesIcon, KeyRoundIcon, Loader2Icon, LockKeyholeIcon, RotateCcwIcon, TerminalIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -10,9 +20,10 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { AddVaultDialog } from '@/components/AddVaultDialog'
 import { StrengthBar } from '@/components/Brand'
 import { setThemePref, useThemePref, type ThemePref } from '@/lib/theme'
-import { api, cliTool, copySecret, external, fileToBase64, touchId, type AppState, type CliToolStatus, type TouchIdStatus } from '@/lib/api'
+import { api, cliTool, copySecret, downloadBase64, external, touchId, type AppState, type CliToolStatus, type TouchIdStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fillMissingIcons } from '@/lib/icons'
 
@@ -178,48 +189,22 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
   const [err, setErr] = useState<string>()
   const [fetching, setFetching] = useState(false)
 
-  // New vault dialog
+  // Add/import vault, remove vault, backup, and profile reset
   const [newVaultOpen, setNewVaultOpen] = useState(false)
-  const [vaultName, setVaultName] = useState('')
-  const [vaultPw, setVaultPw] = useState('')
-  const [vaultPw2, setVaultPw2] = useState('')
-  const [vaultImport, setVaultImport] = useState<{ name: string; b64: string } | null>(null)
-  const [vaultBusy, setVaultBusy] = useState(false)
-  const [vaultErr, setVaultErr] = useState<string>()
-  const vaultFileRef = useRef<HTMLInputElement>(null)
+  const [removeVaultOpen, setRemoveVaultOpen] = useState(false)
+  const [resetProfileOpen, setResetProfileOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
-  async function submitNewVault(e: React.FormEvent) {
-    e.preventDefault()
-    const name = vaultName.trim()
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) {
-      return setVaultErr('Use 1–32 letters, digits, - or _')
-    }
-    if (!vaultImport && vaultPw.length < 8) {
-      return setVaultErr('Choose a master password of at least 8 characters')
-    }
-    if (!vaultImport && vaultPw !== vaultPw2) {
-      return setVaultErr('The passwords differ')
-    }
-    setVaultBusy(true)
-    setVaultErr(undefined)
+  async function backupVault() {
+    setExporting(true)
     try {
-      const r = await api.createVault({
-        name,
-        password: vaultPw,
-        import_b64: vaultImport?.b64,
-        select: true,
-      })
-      toast.success(r.sync ? `Vault ${r.name} ready · ${r.sync}` : `Vault ${r.name} ready`)
-      setNewVaultOpen(false)
-      setVaultName('')
-      setVaultPw('')
-      setVaultPw2('')
-      setVaultImport(null)
-      refresh()
-    } catch (x) {
-      setVaultErr(x instanceof Error ? x.message : String(x))
+      const r = await api.exportVault()
+      await downloadBase64(r.filename, r.b64)
+      toast.success(`Saved backup ${r.filename}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
     } finally {
-      setVaultBusy(false)
+      setExporting(false)
     }
   }
 
@@ -462,13 +447,21 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
                 variant="outline"
                 size="sm"
                 data-testid="new-vault"
-                onClick={() => {
-                  setVaultErr(undefined)
-                  setNewVaultOpen(true)
-                }}
+                onClick={() => setNewVaultOpen(true)}
               >
-                <FolderPlusIcon />New vault…
+                <FolderPlusIcon />Add vault…
               </Button>
+              {state.vault && state.vault !== 'main' && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Remove vault ${state.vault}`}
+                  data-testid="remove-vault"
+                  onClick={() => setRemoveVaultOpen(true)}
+                >
+                  <Trash2Icon />
+                </Button>
+              )}
             </div>
           </Item>
           {isSynced && (
@@ -520,9 +513,9 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               {fetching ? <Loader2Icon className="animate-spin" /> : <ImagesIcon />}Fetch missing
             </Button>
           </Item>
-          <Item title="File" hint="A standard KDBX 4 file; open it in any KeePass app">
+          <Item title="File & backup" hint="A standard KDBX 4 file; open it in any KeePass app">
             <div className="flex items-center gap-1.5">
-              <code className="max-w-72 truncate text-xs" title={state.vault_path}>{state.vault_path}</code>
+              <code className="max-w-56 truncate text-xs" title={state.vault_path}>{state.vault_path}</code>
               {state.vault_path && (
                 <Button
                   variant="ghost"
@@ -533,7 +526,15 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
                   <CopyIcon />
                 </Button>
               )}
+              <Button variant="outline" size="sm" onClick={backupVault} disabled={exporting} data-testid="backup-vault">
+                {exporting ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}Backup .kdbx
+              </Button>
             </div>
+          </Item>
+          <Item title="Start over" hint="Archive current vaults into backups/ and return to the setup wizard">
+            <Button variant="ghost" size="sm" onClick={() => setResetProfileOpen(true)} data-testid="settings-start-over">
+              <RotateCcwIcon />Start over…
+            </Button>
           </Item>
         </div>
       </section>
@@ -555,81 +556,64 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         pkc {state.version} · {state.shell} · {state.vault ?? 'main'} · {state.home}
       </p>
 
-      <Dialog
-        open={newVaultOpen}
-        onOpenChange={(o) => {
-          setNewVaultOpen(o)
-          if (!o) {
-            setVaultName('')
-            setVaultPw('')
-            setVaultPw2('')
-            setVaultImport(null)
-            setVaultErr(undefined)
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader><DialogTitle>{vaultImport ? 'Import vault' : 'New vault'}</DialogTitle></DialogHeader>
-          <form id="new-vault-form" className="space-y-3" onSubmit={submitNewVault}>
-            <div className="space-y-1.5">
-              <Label htmlFor="nv-name">Vault name</Label>
-              <Input
-                id="nv-name"
-                autoFocus
-                placeholder="work"
-                value={vaultName}
-                onChange={(e) => setVaultName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="nv-pw">{vaultImport ? `Master password for ${vaultImport.name}` : 'Master password'}</Label>
-              <PasswordInput id="nv-pw" autoComplete={vaultImport ? 'current-password' : 'new-password'} value={vaultPw} onChange={(e) => setVaultPw(e.target.value)} />
-              {!vaultImport && vaultPw && <StrengthBar password={vaultPw} />}
-            </div>
-            {!vaultImport && (
-              <div className="space-y-1.5">
-                <Label htmlFor="nv-pw2">Repeat master password</Label>
-                <PasswordInput id="nv-pw2" autoComplete="new-password" value={vaultPw2} onChange={(e) => setVaultPw2(e.target.value)} />
-                {vaultPw2 && vaultPw2 !== vaultPw && <p className="text-destructive text-xs">The passwords differ</p>}
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <input
-                ref={vaultFileRef}
-                type="file"
-                accept=".kdbx"
-                hidden
-                onChange={async (e) => {
-                  const f = e.target.files?.[0]
-                  e.target.value = ''
-                  if (!f) return
-                  setVaultImport({ name: f.name, b64: await fileToBase64(f) })
-                }}
-              />
-              <Button type="button" variant="ghost" size="sm" onClick={() => vaultFileRef.current?.click()}>
-                <UploadIcon />{vaultImport ? `Importing ${vaultImport.name}` : 'Import .kdbx (optional)'}
-              </Button>
-              {vaultImport && (
-                <Button type="button" variant="ghost" size="xs" onClick={() => setVaultImport(null)}>
-                  Clear
-                </Button>
-              )}
-            </div>
-            {vaultErr && <p className="text-destructive text-sm" role="alert">{vaultErr}</p>}
-          </form>
-          <DialogFooter>
-            <Button variant="ghost" type="button" onClick={() => setNewVaultOpen(false)}>Cancel</Button>
-            <Button
-              type="submit"
-              form="new-vault-form"
-              disabled={vaultBusy || !vaultName.trim() || !vaultPw || (!vaultImport && (vaultPw.length < 8 || vaultPw !== vaultPw2))}
+      <AddVaultDialog open={newVaultOpen} onOpenChange={setNewVaultOpen} onCreated={refresh} />
+
+      <AlertDialog open={removeVaultOpen} onOpenChange={setRemoveVaultOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove vault {state.vault} from this device?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The local copy is removed (refused if it has unsynced changes). If synced to Pubky, the homeserver copy stays intact.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={async () => {
+                if (!state.vault) return
+                try {
+                  await api.removeVault(state.vault)
+                  toast.success(`Removed vault ${state.vault}`)
+                  refresh()
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : String(e))
+                }
+              }}
             >
-              {vaultBusy && <Loader2Icon className="animate-spin" />}
-              {vaultImport ? 'Import vault' : 'Create vault'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              Remove vault
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={resetProfileOpen} onOpenChange={setResetProfileOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive current vaults and start setup over?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your current config and KDBX files are moved safely into a timestamped backup folder inside{' '}
+              <code>{state.home}/backups</code> (nothing is deleted), then Pubkeychain returns to the setup wizard.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                try {
+                  const r = await api.resetProfile()
+                  toast.success(`Previous vault archived to ${r.backup_dir}`)
+                  refresh()
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : String(e))
+                }
+              }}
+            >
+              Archive &amp; start over
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={phraseOpen} onOpenChange={(o) => { setPhraseOpen(o); if (!o) { setPhrase(undefined); setPw(''); setErr(undefined) } }}>
         <DialogContent>

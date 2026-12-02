@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AgentsPanel } from '@/components/AgentsPanel'
+import { AddVaultDialog } from '@/components/AddVaultDialog'
 import { Brand, Logo } from '@/components/Brand'
 import { EntryEditor } from '@/components/EntryEditor'
 import { blankEntry, shortPubky } from '@/lib/helpers'
@@ -99,6 +100,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
   const [detail, setDetail] = useState<EntryDetail>()
   const [editing, setEditing] = useState<EntryDetail | EntryInput>()
   const [genOpen, setGenOpen] = useState(false)
+  const [addVaultOpen, setAddVaultOpen] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const layout = useLayout()
@@ -480,10 +482,14 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
               <span className="min-w-0 flex-1 truncate">
                 {state.synced || state.auto_sync ? shortPubky(state.pubky) : 'Local only'}
               </span>
-              {state.vault && state.vaults && state.vaults.length > 1 && (
+              {state.vault && (
                 <Select
                   value={state.vault}
                   onValueChange={async (name) => {
+                    if (name === '__add__') {
+                      setAddVaultOpen(true)
+                      return
+                    }
                     if (name === state.vault) return
                     try {
                       await api.selectVault(name)
@@ -497,11 +503,13 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {state.vaults.map((v) => (
+                    {(state.vaults && state.vaults.length > 0 ? state.vaults : [state.vault]).map((v) => (
                       <SelectItem key={v} value={v}>
                         {v}
                       </SelectItem>
                     ))}
+                    <SelectSeparator />
+                    <SelectItem value="__add__">+ Add vault…</SelectItem>
                   </SelectContent>
                 </Select>
               )}
@@ -618,6 +626,8 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
           <Generator />
         </DialogContent>
       </Dialog>
+
+      <AddVaultDialog open={addVaultOpen} onOpenChange={setAddVaultOpen} onCreated={refresh} />
     </div>
   )
 }

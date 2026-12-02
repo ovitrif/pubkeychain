@@ -92,7 +92,7 @@ test('local vault: setup, entries, TOTP, attachments, agents, lock', async ({ pa
 
   // Lock: the app and agents lose access; a wrong password is refused.
   await page.getByRole('button', { name: 'Lock' }).click()
-  await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Unlock main' })).toBeVisible()
   expect(() => pkc.cli(['run', '-e', 'T=Work/GitHub Work#token', '--', 'true'])).toThrow()
   await page.getByLabel('Master password').fill('wrong-password')
   await page.getByRole('button', { name: 'Unlock' }).click()

@@ -94,6 +94,7 @@ impl App {
             "vault.select" => self.vault_select(&params).await,
             "vault.create" => self.vault_create(&params).await,
             "vault.set_default" => self.vault_set_default(&params).await,
+            "profile.reset" => self.profile_reset().await,
             "generate" => {
                 let length: Option<usize> = param(&params, "length")?;
                 let symbols: Option<bool> = param(&params, "symbols")?;
@@ -535,7 +536,9 @@ impl App {
     }
 
     async fn vault_create(&self, params: &Value) -> Result<Value> {
-        let _ = self.shared().await?;
+        if !Config::exists() {
+            bail!("not configured");
+        }
         let name: String = param(params, "name")?;
         let password: String = param(params, "password")?;
         let import = match opt_str(params, "import_b64") {
@@ -570,6 +573,46 @@ impl App {
         Ok(json!({ "default_vault": name }))
     }
 
+    /// Archive the current profile files (`config.toml`, vaults, sync state) into
+    /// `<home>/backups/<timestamp>/` without deleting any KDBX file or touching Keychain items,
+    /// returning the app to the setup flow.
+    async fn profile_reset(&self) -> Result<Value> {
+        let _ = self.lock().await;
+        let home = config::home()?;
+        let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();
+        let mut backup = home.join("backups").join(&stamp);
+        let mut suffix = 1u32;
+        while backup.exists() {
+            backup = home.join("backups").join(format!("{stamp}-{suffix}"));
+            suffix += 1;
+        }
+        config::ensure_private_dir(&backup)?;
+
+        let entries = std::fs::read_dir(&home)?;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            let should_move = s == "config.toml"
+                || s == "vaults"
+                || s.ends_with(".kdbx")
+                || (s.starts_with("sync") && s.ends_with(".json"))
+                || s == "audit.log";
+            if should_move {
+                let dst = backup.join(&name);
+                std::fs::rename(entry.path(), &dst).with_context(|| {
+                    format!("archive {} to {}", entry.path().display(), dst.display())
+                })?;
+            }
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            inner.active_vault = None;
+            inner.ring = None;
+            inner.select_gen = inner.select_gen.wrapping_add(1);
+        }
+        Ok(json!({ "backup_dir": backup.display().to_string() }))
+    }
+
     async fn lock(&self) -> Result<Value> {
         let mut inner = self.inner.lock().await;
         if let Some(shared) = inner.unlocked.take() {
@@ -598,6 +641,18 @@ impl App {
         }
         if method == "passwd" {
             return self.passwd(&shared, params).await;
+        }
+        if method == "vault.remove" {
+            let name: String = param(params, "name")?;
+            let removing_active = shared.lock().await.cfg.vault == name;
+            crate::vaults::remove(&name).await?;
+            if removing_active {
+                let _ = self.lock().await;
+                let mut inner = self.inner.lock().await;
+                inner.active_vault = Some(config::MAIN_VAULT.to_string());
+                inner.select_gen = inner.select_gen.wrapping_add(1);
+            }
+            return Ok(json!({ "removed": name }));
         }
         let mut need_sync = false;
         let out = {
@@ -752,6 +807,16 @@ impl App {
                         st.cfg_mtime = daemon::config_mtime();
                     }
                     json!({ "saved": key })
+                }
+                "vault.export" => {
+                    let bytes = std::fs::read(&st.cfg.vault_path)
+                        .with_context(|| format!("read {}", st.cfg.vault_path.display()))?;
+                    let filename = if st.cfg.vault == config::MAIN_VAULT {
+                        "pubkeychain-backup.kdbx".to_string()
+                    } else {
+                        format!("{}-backup.kdbx", st.cfg.vault)
+                    };
+                    json!({ "filename": filename, "b64": B64.encode(&bytes) })
                 }
                 "identity.phrase" => {
                     let password: String = param(params, "password")?;

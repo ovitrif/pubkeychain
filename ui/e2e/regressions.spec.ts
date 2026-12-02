@@ -197,3 +197,35 @@ test('one-time web code cannot be replayed in another browser context and leaks 
   await expect(p2.getByTestId('fatal')).toContainText('already been used or expired')
   await other.close()
 })
+
+test('unlock shows current database, adds vault from lock screen, backs up, removes, and archives on start over', async ({ page, pkc }) => {
+  await page.goto(pkc.url)
+  await setup(page, { server: /This device only/, password: MASTER })
+  await page.getByRole('button', { name: 'Open my vault' }).click()
+
+  // Lock and confirm Unlock shows current database name + file + Add vault / Start over.
+  await page.getByRole('button', { name: 'Lock' }).click()
+  await expect(page.getByRole('heading', { name: 'Unlock main' })).toBeVisible()
+  await expect(page.getByText('vault.kdbx')).toBeVisible()
+
+  // Add a second vault right from the locked Unlock screen.
+  await page.getByTestId('unlock-add-vault').click()
+  const dlg = page.getByTestId('add-vault-dialog')
+  await dlg.getByLabel('Vault name').fill('side')
+  await dlg.getByLabel('Master password', { exact: true }).fill('side-vault-pass-99')
+  await dlg.getByLabel('Repeat master password').fill('side-vault-pass-99')
+  await dlg.getByRole('button', { name: 'Create vault' }).click()
+  await expect(page.getByTestId('vault-switcher')).toContainText('side')
+
+  // Settings has Backup .kdbx and Remove for non-main vaults.
+  await page.getByTestId('nav-settings').click()
+  await expect(page.getByTestId('backup-vault')).toBeVisible()
+  await page.getByTestId('remove-vault').click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove vault' }).click()
+  await expect(page.getByRole('heading', { name: 'Unlock main' })).toBeVisible()
+
+  // Start over from Unlock archives existing vaults safely and returns to Setup wizard.
+  await page.getByTestId('unlock-start-over').click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /Archive & start over/ }).click()
+  await expect(page.getByRole('heading', { name: /agents can use, but never read/ })).toBeVisible()
+})

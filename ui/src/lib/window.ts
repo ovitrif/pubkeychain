@@ -21,7 +21,7 @@ export async function toggleMini() {
 }
 
 const VAULT_KEY = 'pkc.vaultSize'
-const COMPACT: Record<'setup' | 'unlock', [number, number]> = { setup: [680, 800], unlock: [420, 460] }
+const COMPACT: Record<'setup' | 'unlock', [number, number]> = { setup: [680, 800], unlock: [420, 520] }
 
 /** Desktop only: a window just big enough for setup or unlock, and the vault's own size back after. */
 export async function fitWindow(screen: 'setup' | 'unlock' | 'vault') {

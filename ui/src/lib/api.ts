@@ -158,6 +158,9 @@ export const api = {
   createVault: (p: { name: string; password: string; import_b64?: string; select?: boolean }) =>
     call<{ name: string; source: string; sync: string | null; unlocked: boolean }>('vault.create', p),
   setDefaultVault: (name: string) => call<{ default_vault: string }>('vault.set_default', { name }),
+  removeVault: (name: string) => call<{ removed: string }>('vault.remove', { name }),
+  exportVault: () => call<{ filename: string; b64: string }>('vault.export'),
+  resetProfile: () => call<{ backup_dir: string }>('profile.reset'),
   passwd: (current: string, next: string) =>
     call<{ changed: boolean; sync: string | null; sync_error?: string | null }>('passwd', { current, new: next }),
   entries: (filter?: string) => call<{ entries: EntryInfo[]; groups: string[]; icons: Record<string, string> }>('entries', { filter }),
