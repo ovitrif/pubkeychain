@@ -7,6 +7,12 @@
   },
   "overrides": [
     {
+      "files": ["src/components/ui/**/*.tsx"],
+      "rules": {
+        "react/only-export-components": "off"
+      }
+    },
+    {
       "files": ["e2e/**/*.ts"],
       "rules": {
         "react/rules-of-hooks": "off",

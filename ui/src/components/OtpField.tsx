@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 type Account = { issuer?: string; account?: string }
 
 /** Issuer and account from `otpauth://totp/Issuer:account?issuer=Issuer&…`. */
-export function otpAccount(uri: string): Account {
+function otpAccount(uri: string): Account {
   try {
     const u = new URL(uri)
     const label = decodeURIComponent(u.pathname.replace(/^\/+/, ''))

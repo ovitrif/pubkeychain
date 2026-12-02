@@ -1,33 +1,4 @@
 import { useEffect, useState } from 'react'
-import { api } from '@/lib/api'
-
-export function useTotp(id: string | undefined, enabled: boolean) {
-  const [code, setCode] = useState<{ code: string; remaining: number; period: number }>()
-  useEffect(() => {
-    if (!id || !enabled) {
-      setCode(undefined)
-      return
-    }
-    let stop = false
-    let timer: ReturnType<typeof setTimeout>
-    const load = async () => {
-      try {
-        const c = await api.totp(id)
-        if (stop) return
-        setCode(c)
-        timer = setTimeout(load, Math.max(c.remaining, 1) * 1000 + 150)
-      } catch {
-        if (!stop) timer = setTimeout(load, 5000)
-      }
-    }
-    load()
-    return () => {
-      stop = true
-      clearTimeout(timer)
-    }
-  }, [id, enabled])
-  return code
-}
 
 /** Seconds left until `remaining` (as of when it arrived) runs out, updated every frame. */
 function useCountdown(remaining: number, code: string) {

@@ -32,6 +32,8 @@ enum Ring {
 
 #[derive(Default)]
 struct Inner {
+    active_vault: Option<String>,
+    select_gen: u64,
     unlocked: Option<Shared>,
     hosting_agent: bool,
     ring: Option<Arc<Mutex<Ring>>>,
@@ -64,6 +66,22 @@ impl App {
         }
     }
 
+    /// Load config for the currently open vault (if unlocked) or the selected vault (if locked).
+    pub async fn active_config(&self) -> Result<Config> {
+        if let Ok(shared) = self.shared().await {
+            let name = shared.lock().await.cfg.vault.clone();
+            return Config::load_vault(&name);
+        }
+        let selected = self.inner.lock().await.active_vault.clone();
+        if let Some(name) = selected {
+            if let Ok(cfg) = Config::load_vault(&name) {
+                return Ok(cfg);
+            }
+            self.inner.lock().await.active_vault = None;
+        }
+        Config::load()
+    }
+
     pub async fn call(&self, method: &str, params: Value) -> Result<Value> {
         match method {
             "state" => self.state().await,
@@ -73,6 +91,9 @@ impl App {
             "connect" => self.connect(&params).await,
             "unlock" => self.unlock(&params).await,
             "lock" => self.lock().await,
+            "vault.select" => self.vault_select(&params).await,
+            "vault.create" => self.vault_create(&params).await,
+            "vault.set_default" => self.vault_set_default(&params).await,
             "generate" => {
                 let length: Option<usize> = param(&params, "length")?;
                 let symbols: Option<bool> = param(&params, "symbols")?;
@@ -136,19 +157,26 @@ impl App {
 
     async fn state(&self) -> Result<Value> {
         let configured = Config::exists();
-        let cfg = if configured {
-            Config::load().ok()
+        let unlocked = self.shared().await.ok();
+        let cfg = if let Some(shared) = &unlocked {
+            let vault_name = shared.lock().await.cfg.vault.clone();
+            Config::load_vault(&vault_name).ok()
+        } else if configured {
+            self.active_config().await.ok()
         } else {
             None
         };
-        let unlocked = self.shared().await.ok();
         let hosting = self.inner.lock().await.hosting_agent;
+        let agent_running = match &cfg {
+            Some(c) => daemon::is_running_for(c).await,
+            None => daemon::is_running().await,
+        };
         let mut out = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "configured": configured,
             "home": config::home()?.display().to_string(),
             "unlocked": unlocked.is_some(),
-            "agent": { "running": daemon::is_running().await, "hosted": hosting },
+            "agent": { "running": agent_running, "hosted": hosting },
             "can_scan_screen": cfg!(target_os = "macos"),
         });
         if let Some(cfg) = &cfg {
@@ -169,6 +197,7 @@ impl App {
             out["allow_totp"] = json!(cfg.agent.allow_totp);
             out["bind_to_entry_host"] = json!(cfg.agent.bind_to_entry_host);
             out["vault"] = json!(cfg.vault);
+            out["default_vault"] = json!(cfg.default_name());
             out["vaults"] = json!(cfg.vault_names());
         }
         if let Some(shared) = unlocked {
@@ -212,7 +241,7 @@ impl App {
     async fn ring_start(&self, params: &Value) -> Result<Value> {
         let connect = params.get("connect").and_then(Value::as_bool).unwrap_or(false);
         let cfg = if connect {
-            let mut cfg = Config::load()?;
+            let mut cfg = self.active_config().await?;
             Self::apply_homeserver(&mut cfg, params)?;
             cfg
         } else {
@@ -335,7 +364,8 @@ impl App {
     /// device's identity, a recovery phrase or Pubky Ring, then sync. Nothing changes if it fails.
     async fn connect(&self, params: &Value) -> Result<Value> {
         let shared = self.shared().await?;
-        let mut cfg = Config::load()?;
+        let vault_name = shared.lock().await.cfg.vault.clone();
+        let mut cfg = Config::load_vault(&vault_name)?;
         Self::apply_homeserver(&mut cfg, params)?;
         let invite = opt_str(params, "invite");
         let old_keypair = identity::load_keypair()?;
@@ -414,7 +444,8 @@ impl App {
         if self.shared().await.is_ok() {
             return Ok(json!({ "unlocked": true }));
         }
-        let cfg = Config::load()?;
+        let start_gen = self.inner.lock().await.select_gen;
+        let cfg = self.active_config().await?;
         let password: String = param(params, "password")?;
         let creds = unlock::credentials(&cfg, Zeroizing::new(password))?;
         let ttl = Duration::from_secs(match cfg.unlock_ttl_secs {
@@ -425,17 +456,22 @@ impl App {
             .await
             .inspect_err(|_| daemon::audit("UNLOCK-FAILED app"))?;
         let shared =
-            daemon::open(cfg, creds, ttl).inspect_err(|_| daemon::audit("UNLOCK-FAILED app"))?;
+            daemon::open(cfg.clone(), creds, ttl).inspect_err(|_| daemon::audit("UNLOCK-FAILED app"))?;
         {
             let mut inner = self.inner.lock().await;
+            if inner.select_gen != start_gen {
+                shared.lock().await.close();
+                bail!("vault selection changed while unlocking; try again");
+            }
             if inner.unlocked.is_some() {
                 shared.lock().await.close();
                 return Ok(json!({ "unlocked": true, "hosting_agent": inner.hosting_agent }));
             }
+            inner.active_vault = Some(cfg.vault.clone());
             inner.unlocked = Some(shared.clone());
         }
         let mut hosting = false;
-        if self.host_agent && !daemon::is_running().await {
+        if self.host_agent && !daemon::is_running_for(&cfg).await {
             let (tx, rx) = tokio::sync::oneshot::channel();
             let s = shared.clone();
             tokio::spawn(async move {
@@ -450,6 +486,57 @@ impl App {
         }
         self.inner.lock().await.hosting_agent = hosting;
         Ok(json!({ "unlocked": true, "hosting_agent": hosting, "recovered": recovered }))
+    }
+
+    async fn vault_select(&self, params: &Value) -> Result<Value> {
+        let name: String = param(params, "name")?;
+        let cfg = Config::load_vault(&name)?;
+        let current = self.active_config().await.ok().map(|c| c.vault);
+        if current.as_deref() == Some(cfg.vault.as_str()) {
+            let unlocked = self.shared().await.is_ok();
+            return Ok(json!({ "vault": cfg.vault, "unlocked": unlocked }));
+        }
+        let _ = self.lock().await;
+        let mut inner = self.inner.lock().await;
+        inner.active_vault = Some(cfg.vault.clone());
+        inner.select_gen = inner.select_gen.wrapping_add(1);
+        Ok(json!({ "vault": cfg.vault, "unlocked": false }))
+    }
+
+    async fn vault_create(&self, params: &Value) -> Result<Value> {
+        let _ = self.shared().await?;
+        let name: String = param(params, "name")?;
+        let password: String = param(params, "password")?;
+        let import = match opt_str(params, "import_b64") {
+            Some(b64) => Some(B64.decode(b64).context("import file")?),
+            None => None,
+        };
+        let select = params.get("select").and_then(Value::as_bool).unwrap_or(true);
+        let created = crate::vaults::create(&name, Zeroizing::new(password.clone()), import).await?;
+        let mut unlocked = false;
+        if select {
+            let _ = self.lock().await;
+            {
+                let mut inner = self.inner.lock().await;
+                inner.active_vault = Some(created.name.clone());
+                inner.select_gen = inner.select_gen.wrapping_add(1);
+            }
+            self.unlock(&json!({ "password": password })).await?;
+            unlocked = true;
+        }
+        Ok(json!({
+            "name": created.name,
+            "source": created.source,
+            "sync": created.sync,
+            "unlocked": unlocked,
+        }))
+    }
+
+    async fn vault_set_default(&self, params: &Value) -> Result<Value> {
+        let _ = self.shared().await?;
+        let name: String = param(params, "name")?;
+        crate::vaults::set_default(&name)?;
+        Ok(json!({ "default_vault": name }))
     }
 
     async fn lock(&self) -> Result<Value> {

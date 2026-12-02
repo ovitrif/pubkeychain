@@ -10,6 +10,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+mod cli_install;
 mod touch_id;
 
 /// Touch ID and Keychain calls block, so they run off the async runtime.
@@ -20,19 +21,40 @@ async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + S
 /// Touch ID unlock: `status`, `unlock`, `enable` (with the master password) and `disable`.
 #[tauri::command]
 async fn touch_id(app: State<'_, Arc<App>>, action: String, password: Option<String>) -> Result<Value, String> {
+    let cfg = app.active_config().await.ok();
     match action.as_str() {
-        "status" => Ok(serde_json::json!({ "available": touch_id::available(), "enabled": touch_id::enabled() })),
+        "status" => Ok(serde_json::json!({
+            "available": touch_id::available(),
+            "enabled": cfg.as_ref().is_some_and(touch_id::enabled),
+        })),
         "unlock" => {
-            let pw = off_thread(touch_id::password).await?;
+            let cfg = cfg.ok_or("not configured")?;
+            let pw = off_thread(move || touch_id::password(&cfg)).await?;
             app.call("unlock", serde_json::json!({ "password": pw.as_str() })).await.map_err(|e| format!("{e:#}"))
         }
         "enable" => {
+            let cfg = cfg.ok_or("not configured")?;
             let pw = password.ok_or("missing password")?;
-            off_thread(move || touch_id::enable(&pw)).await.map(|()| Value::Null)
+            off_thread(move || touch_id::enable(&cfg, &pw)).await.map(|()| Value::Null)
         }
-        "disable" => off_thread(touch_id::disable).await.map(|()| Value::Null),
+        "disable" => {
+            let cfg = cfg.ok_or("not configured")?;
+            off_thread(move || touch_id::disable(&cfg)).await.map(|()| Value::Null)
+        }
         _ => Err(format!("unknown Touch ID action {action}")),
     }
+}
+
+/// Bundled `pkc` CLI symlink management: `status`, `install`, `uninstall`.
+#[tauri::command]
+async fn cli_tool(action: String) -> Result<Value, String> {
+    off_thread(move || match action.as_str() {
+        "status" => Ok(cli_install::status()),
+        "install" => cli_install::install(),
+        "uninstall" => cli_install::uninstall(),
+        _ => anyhow::bail!("unknown CLI action {action}"),
+    })
+    .await
 }
 
 #[tauri::command]
@@ -136,7 +158,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(core.clone())
-        .invoke_handler(tauri::generate_handler![api, save_file, touch_id])
+        .invoke_handler(tauri::generate_handler![api, save_file, touch_id, cli_tool])
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Open Pubkeychain", true, None::<&str>)?;
             let generator =

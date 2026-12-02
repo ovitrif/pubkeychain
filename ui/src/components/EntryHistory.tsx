@@ -13,7 +13,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Row, syncToast } from '@/components/EntryView'
+import { Row } from '@/components/EntryView'
+import { syncToast } from '@/lib/helpers'
 import { cn } from '@/lib/utils'
 import { api, type EntryDetail, type Version } from '@/lib/api'
 

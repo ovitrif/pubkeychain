@@ -26,6 +26,7 @@ export type AppState = {
   idle_lock_in_secs?: number
   can_scan_screen?: boolean
   vault?: string
+  default_vault?: string
   vaults?: string[]
 }
 
@@ -80,17 +81,26 @@ export class ApiError extends Error {}
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
-function webToken(): string {
-  const fromHash = new URLSearchParams(window.location.hash.slice(1)).get('token')
-  if (fromHash) {
-    sessionStorage.setItem('pkc-token', fromHash)
-    history.replaceState(null, '', window.location.pathname + window.location.search)
-    return fromHash
-  }
-  return sessionStorage.getItem('pkc-token') ?? ''
-}
-
-const token = isTauri ? '' : webToken()
+const authReady: Promise<void> = isTauri
+  ? Promise.resolve()
+  : (async () => {
+      const params = new URLSearchParams(window.location.hash.slice(1))
+      const code = params.get('code')
+      if (!code) return
+      params.delete('code')
+      const rest = params.toString()
+      history.replaceState(null, '', window.location.pathname + window.location.search + (rest ? `#${rest}` : ''))
+      const res = await fetch('/api/auth/exchange', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-pkc-request': '1' },
+        body: JSON.stringify({ code }),
+      })
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({ error: `HTTP ${res.status}` }))) as { error?: string }
+        throw new ApiError(body.error ?? 'failed to start web session')
+      }
+    })()
 
 export async function call<T = unknown>(method: string, params: unknown = {}): Promise<T> {
   if (isTauri) {
@@ -101,9 +111,11 @@ export async function call<T = unknown>(method: string, params: unknown = {}): P
       throw new ApiError(String(e))
     }
   }
+  await authReady
   const res = await fetch(`/api/${method}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', 'x-pkc-request': '1' },
     body: JSON.stringify(params),
   })
   const body = (await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))) as {
@@ -142,6 +154,10 @@ export const api = {
     call<{ pubky: string; sync: string }>('connect', p),
   unlock: (password: string) => call<{ unlocked: boolean; hosting_agent?: boolean; recovered?: boolean }>('unlock', { password }),
   lock: () => call('lock'),
+  selectVault: (name: string) => call<{ vault: string; unlocked: boolean }>('vault.select', { name }),
+  createVault: (p: { name: string; password: string; import_b64?: string; select?: boolean }) =>
+    call<{ name: string; source: string; sync: string | null; unlocked: boolean }>('vault.create', p),
+  setDefaultVault: (name: string) => call<{ default_vault: string }>('vault.set_default', { name }),
   passwd: (current: string, next: string) =>
     call<{ changed: boolean; sync: string | null; sync_error?: string | null }>('passwd', { current, new: next }),
   entries: (filter?: string) => call<{ entries: EntryInfo[]; groups: string[]; icons: Record<string, string> }>('entries', { filter }),
@@ -196,6 +212,34 @@ export const touchId = {
   unlock: () => touchIdCall<void>('unlock'),
   enable: (password: string) => touchIdCall<void>('enable', password),
   disable: () => touchIdCall<void>('disable'),
+}
+
+export type CliToolStatus = {
+  bundled: boolean
+  bundled_path: string | null
+  installed: boolean
+  installed_path: string | null
+  target_path: string
+  in_path: boolean
+}
+
+async function cliToolCall(action: 'status' | 'install' | 'uninstall'): Promise<CliToolStatus> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  try {
+    return await invoke<CliToolStatus>('cli_tool', { action })
+  } catch (e) {
+    throw new ApiError(String(e))
+  }
+}
+
+/** Manage the `pkc` CLI symlink bundled inside the desktop app. */
+export const cliTool = {
+  status: (): Promise<CliToolStatus> =>
+    isTauri
+      ? cliToolCall('status')
+      : Promise.resolve({ bundled: false, bundled_path: null, installed: false, installed_path: null, target_path: '', in_path: false }),
+  install: () => cliToolCall('install'),
+  uninstall: () => cliToolCall('uninstall'),
 }
 
 export async function downloadBase64(name: string, b64: string) {

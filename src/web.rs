@@ -1,10 +1,14 @@
 //! `pkc web`: the app UI served on localhost, backed by [`crate::app::App`].
 //!
-//! The API needs the per-launch token from the URL fragment and a loopback `Host` header,
-//! so other sites in the browser (CSRF, DNS rebinding) cannot reach it.
+//! `pkc web` prints a single-use `#code=` URL. On first load the UI exchanges that code once at
+//! `POST /api/auth/exchange` for an `HttpOnly; SameSite=Strict; Path=/api` session cookie, burning
+//! the bootstrap code immediately so `ps`, shell scrollback and browser history cannot replay it.
+//! Every API call also requires a loopback `Host`, matching loopback `Origin` (when sent) and
+//! `X-Pkc-Request: 1`, blocking CSRF and DNS rebinding.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -14,6 +18,7 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
+use tokio::sync::Mutex;
 
 use crate::app::App;
 
@@ -21,9 +26,20 @@ use crate::app::App;
 #[folder = "ui/dist"]
 struct Assets;
 
+const BOOTSTRAP_TTL: Duration = Duration::from_secs(600);
+
+fn session_cookie_name(port: u16) -> String {
+    format!("pkc_session_{port}")
+}
+
+struct AuthState {
+    bootstrap: Option<(String, Instant)>,
+    session: Option<String>,
+}
+
 struct Ctx {
     app: App,
-    token: String,
+    auth: Mutex<AuthState>,
     port: u16,
 }
 
@@ -51,28 +67,109 @@ fn origin_ok(headers: &HeaderMap, port: u16) -> bool {
     .any(|o| o == origin)
 }
 
+fn has_csrf_header(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-pkc-request")
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|v| v == "1")
+}
+
+fn cookie_session<'a>(headers: &'a HeaderMap, cookie_name: &str) -> Option<&'a str> {
+    let prefix = format!("{cookie_name}=");
+    for raw in headers.get_all(header::COOKIE) {
+        let Ok(s) = raw.to_str() else { continue };
+        for part in s.split(';') {
+            let part = part.trim();
+            if let Some(val) = part.strip_prefix(&prefix) {
+                return Some(val.trim());
+            }
+        }
+    }
+    None
+}
+
+fn no_store(mut resp: Response) -> Response {
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    resp.headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    resp
+}
+
+async fn exchange(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !host_ok(&headers, ctx.port) || !origin_ok(&headers, ctx.port) || !has_csrf_header(&headers) {
+        return no_store((StatusCode::FORBIDDEN, "bad host, origin or request header").into_response());
+    }
+    let code = serde_json::from_slice::<Value>(&body)
+        .ok()
+        .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+
+    let cookie_name = session_cookie_name(ctx.port);
+    let mut auth = ctx.auth.lock().await;
+    if let Some((expected, expires)) = &auth.bootstrap
+        && Instant::now() <= *expires
+        && crate::daemon::constant_time_eq(code.as_bytes(), expected.as_bytes())
+    {
+        auth.bootstrap = None;
+        let session = random_hex(32);
+        auth.session = Some(session.clone());
+        let mut resp = axum::Json(json!({ "ok": true })).into_response();
+        resp.headers_mut().insert(
+            header::SET_COOKIE,
+            format!("{cookie_name}={session}; HttpOnly; SameSite=Strict; Path=/api")
+                .parse()
+                .unwrap(),
+        );
+        return no_store(resp);
+    }
+    if let (Some(expected), Some(got)) = (auth.session.as_deref(), cookie_session(&headers, &cookie_name))
+        && crate::daemon::constant_time_eq(got.as_bytes(), expected.as_bytes())
+    {
+        return no_store(axum::Json(json!({ "ok": true })).into_response());
+    }
+    no_store(
+        (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({
+                "ok": false,
+                "error": "this link has already been used or expired; restart `pkc web` for a new link"
+            })),
+        )
+            .into_response(),
+    )
+}
+
 async fn api(
     State(ctx): State<Arc<Ctx>>,
     Path(method): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !host_ok(&headers, ctx.port) || !origin_ok(&headers, ctx.port) {
-        return (StatusCode::FORBIDDEN, "bad host or origin").into_response();
+    if !host_ok(&headers, ctx.port) || !origin_ok(&headers, ctx.port) || !has_csrf_header(&headers) {
+        return no_store((StatusCode::FORBIDDEN, "bad host, origin or request header").into_response());
     }
-    let auth = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|h| h.strip_prefix("Bearer "))
-        .unwrap_or("");
-    if !crate::daemon::constant_time_eq(auth.as_bytes(), ctx.token.as_bytes()) {
-        return (
-            StatusCode::UNAUTHORIZED,
-            axum::Json(
-                json!({"ok": false, "error": "this page needs the link printed by `pkc web`"}),
-            ),
-        )
-            .into_response();
+    let cookie_name = session_cookie_name(ctx.port);
+    let authed = {
+        let auth = ctx.auth.lock().await;
+        match (auth.session.as_deref(), cookie_session(&headers, &cookie_name)) {
+            (Some(expected), Some(got)) => {
+                crate::daemon::constant_time_eq(got.as_bytes(), expected.as_bytes())
+            }
+            _ => false,
+        }
+    };
+    if !authed {
+        return no_store(
+            (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(json!({
+                    "ok": false,
+                    "error": "this page needs the link printed by `pkc web`"
+                })),
+            )
+                .into_response(),
+        );
     }
     let params: Value = if body.is_empty() {
         Value::Null
@@ -80,23 +177,21 @@ async fn api(
         match serde_json::from_slice(&body) {
             Ok(v) => v,
             Err(e) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    axum::Json(json!({"ok": false, "error": format!("bad json: {e}")})),
-                )
-                    .into_response();
+                return no_store(
+                    (
+                        StatusCode::BAD_REQUEST,
+                        axum::Json(json!({"ok": false, "error": format!("bad json: {e}")})),
+                    )
+                        .into_response(),
+                );
             }
         }
     };
-    let mut resp = match ctx.app.call(&method, params).await {
+    let resp = match ctx.app.call(&method, params).await {
         Ok(result) => axum::Json(json!({"ok": true, "result": result})).into_response(),
         Err(e) => axum::Json(json!({"ok": false, "error": format!("{e:#}")})).into_response(),
     };
-    resp.headers_mut()
-        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    resp.headers_mut()
-        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    resp
+    no_store(resp)
 }
 
 async fn asset(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, uri: Uri) -> Response {
@@ -138,9 +233,9 @@ async fn asset(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, uri: Uri) -> Res
         .into_response()
 }
 
-fn token() -> String {
+fn random_hex(len: usize) -> String {
     use rand::RngCore;
-    let mut b = [0u8; 24];
+    let mut b = vec![0u8; len];
     rand::rngs::OsRng.fill_bytes(&mut b);
     hex::encode(b)
 }
@@ -150,19 +245,24 @@ pub async fn serve(port: u16, open_browser: bool, host_agent: bool) -> Result<()
         .await
         .with_context(|| format!("bind 127.0.0.1:{port}"))?;
     let port = listener.local_addr()?.port();
+    let code = random_hex(24);
     let ctx = Arc::new(Ctx {
         app: App::new(host_agent),
-        token: token(),
+        auth: Mutex::new(AuthState {
+            bootstrap: Some((code.clone(), Instant::now() + BOOTSTRAP_TTL)),
+            session: None,
+        }),
         port,
     });
-    let url = format!("http://127.0.0.1:{port}/#token={}", ctx.token);
+    let url = format!("http://127.0.0.1:{port}/#code={code}");
     let router = Router::new()
+        .route("/api/auth/exchange", post(exchange))
         .route("/api/{method}", post(api))
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
         .fallback(get(asset))
         .with_state(ctx.clone());
     println!("pkc web: {url}");
-    println!("(the link carries this session's access token; stop with Ctrl-C)");
+    println!("(one-time link exchanged for an HttpOnly session cookie; stop with Ctrl-C)");
     if open_browser {
         let opener = if cfg!(target_os = "macos") {
             "open"

@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { PasswordInput } from '@/components/PasswordInput'
 import { Label } from '@/components/ui/label'
-import { Brand, shortPubky } from '@/components/Brand'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Brand } from '@/components/Brand'
+import { shortPubky } from '@/lib/helpers'
 import { api, desktopLayout, touchId, type AppState, type TouchIdStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -33,7 +35,9 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
   }
 
   const prompt = useRef(withTouchId)
-  prompt.current = withTouchId
+  useEffect(() => {
+    prompt.current = withTouchId
+  })
 
   useEffect(() => {
     touchId.status().then(setBio, () => {})
@@ -77,12 +81,44 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
       >
         <Brand />
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold">Unlock your vault</h1>
+          <h1 className="text-xl font-semibold">
+            {state.vault && state.vault !== 'main' ? `Unlock ${state.vault}` : 'Unlock your vault'}
+          </h1>
           <p className="text-muted-foreground text-sm">
             {state.pubky ? <span className="font-mono">{shortPubky(state.pubky)}</span> : 'Local vault'}
             {state.agent.running && !state.agent.hosted && ' · an agent is already running'}
           </p>
         </div>
+        {state.vaults && state.vaults.length > 1 && (
+          <div className="space-y-1.5">
+            <Label>Vault</Label>
+            <Select
+              value={state.vault ?? 'main'}
+              disabled={busy}
+              onValueChange={async (name) => {
+                setError(undefined)
+                try {
+                  await api.selectVault(name)
+                  onUnlocked()
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : String(err))
+                }
+              }}
+            >
+              <SelectTrigger className="w-full" data-testid="unlock-vault-switcher" aria-label="Vault">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {state.vaults.map((v) => (
+                  <SelectItem key={v} value={v}>
+                    {v}
+                    {v === state.default_vault ? ' (default)' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="space-y-2">
           <Label htmlFor="master">Master password</Label>
           <PasswordInput

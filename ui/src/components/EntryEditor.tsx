@@ -11,7 +11,7 @@ import { StrengthBar } from '@/components/Brand'
 import { OtpField } from '@/components/OtpField'
 import { EntryIcon, IconPicker } from '@/components/EntryIcon'
 import { websiteIcon } from '@/lib/icons'
-import { syncToast } from '@/components/EntryView'
+import { blankEntry, syncToast } from '@/lib/helpers'
 import { api, type EntryDetail, type EntryInput, type Field } from '@/lib/api'
 
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
@@ -30,21 +30,6 @@ function SecretInput({ value, onChange, ...props }: { value: string; onChange: (
       spellCheck={false}
     />
   )
-}
-
-export function blankEntry(group = ''): EntryInput {
-  return {
-    group,
-    title: '',
-    username: '',
-    password: '',
-    url: '',
-    notes: '',
-    otp: '',
-    fields: [],
-    tags: [],
-    policy: { cmds: null, hosts: null, reveal: false },
-  }
 }
 
 export function EntryEditor({

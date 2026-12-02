@@ -126,3 +126,77 @@ test('offline settings, change master password, trash restore/purge, and search 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete permanently' }).click()
   await expect(page.getByText('Trash is empty')).toBeVisible()
 })
+
+test('multi-vault creation, switching in sidebar and unlock screen, and default selection', async ({ page, pkc }) => {
+  await page.goto(pkc.url)
+  await setup(page, { server: /This device only/, identity: /Create a new identity/, password: MASTER })
+  await page.getByText('I wrote it down').click()
+  await page.getByRole('button', { name: 'Open my vault' }).click()
+
+  // Add an entry to main vault.
+  await page.getByTestId('new-entry').click()
+  const editor = page.getByTestId('editor')
+  await editor.getByLabel('Title').fill('Main Only Entry')
+  await editor.getByRole('button', { name: 'Save' }).click()
+  await expect(editor).toBeHidden()
+  await expect(page.getByTestId('entry-list')).toContainText('Main Only Entry')
+
+  // Create a second vault (`work`) from Settings with its own master password.
+  const WORK_PASS = 'work-vault-secret-42'
+  await page.getByTestId('nav-settings').click()
+  await page.getByTestId('new-vault').click()
+  await page.getByLabel('Vault name').fill('work')
+  await page.getByLabel('Master password', { exact: true }).fill(WORK_PASS)
+  await page.getByLabel('Repeat master password').fill(WORK_PASS)
+  await page.getByRole('button', { name: 'Create vault' }).click()
+
+  // Automatically switched & unlocked into `work`, which is empty (isolated from `main`).
+  await expect(page.getByTestId('vault-switcher')).toContainText('work')
+  await expect(page.getByText('Your vault is empty')).toBeVisible()
+
+  await page.getByTestId('new-entry').click()
+  await editor.getByLabel('Title').fill('Work Only Entry')
+  await editor.getByRole('button', { name: 'Save' }).click()
+  await expect(editor).toBeHidden()
+  await expect(page.getByTestId('entry-list')).toContainText('Work Only Entry')
+  await expect(page.getByTestId('entry-list')).not.toContainText('Main Only Entry')
+
+  // Make `work` default from Settings.
+  await page.getByTestId('nav-settings').click()
+  await page.getByTestId('set-default-vault').click()
+  await expect(page.getByTestId('set-default-vault')).toHaveCount(0)
+
+  // Switch back to `main` via sidebar switcher -> lands on Unlock screen -> switch back/unlock main.
+  await page.getByTestId('vault-switcher').click()
+  await page.getByRole('option', { name: 'main' }).click()
+  await expect(page.getByTestId('unlock-vault-switcher')).toContainText('main')
+  await page.getByLabel('Master password').fill(MASTER)
+  await page.getByRole('button', { name: 'Unlock' }).click()
+  await expect(page.getByTestId('entry-list')).toContainText('Main Only Entry')
+  await expect(page.getByTestId('entry-list')).not.toContainText('Work Only Entry')
+})
+
+test('one-time web code cannot be replayed in another browser context and leaks no JS token', async ({ page, pkc, browser }) => {
+  await page.goto(pkc.url)
+  await expect(page.getByRole('heading', { name: /agents can use, but never read/ })).toBeVisible()
+
+  // URL fragment was stripped and no session token sits in JS storage or document.cookie.
+  expect(page.url()).not.toContain('#code=')
+  const leaked = await page.evaluate(() => ({
+    sessionToken: sessionStorage.getItem('pkc-token'),
+    cookies: document.cookie,
+  }))
+  expect(leaked.sessionToken).toBeNull()
+  expect(leaked.cookies).not.toContain('pkc_session')
+
+  // Reloading in the same browser context works via the HttpOnly cookie.
+  await page.reload()
+  await expect(page.getByRole('heading', { name: /agents can use, but never read/ })).toBeVisible()
+
+  // Replaying the original URL in a fresh browser context must be rejected.
+  const other = await browser.newContext()
+  const p2 = await other.newPage()
+  await p2.goto(pkc.url)
+  await expect(p2.getByTestId('fatal')).toContainText('already been used or expired')
+  await other.close()
+})

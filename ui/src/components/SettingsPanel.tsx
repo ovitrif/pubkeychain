@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { CheckIcon, CloudIcon, CopyIcon, ImagesIcon, KeyRoundIcon, Loader2Icon, LockKeyholeIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { CheckIcon, CloudIcon, CopyIcon, FolderPlusIcon, ImagesIcon, KeyRoundIcon, Loader2Icon, LockKeyholeIcon, TerminalIcon, UploadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,7 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { StrengthBar } from '@/components/Brand'
 import { setThemePref, useThemePref, type ThemePref } from '@/lib/theme'
-import { api, copySecret, external, touchId, type AppState, type TouchIdStatus } from '@/lib/api'
+import { api, cliTool, copySecret, external, fileToBase64, touchId, type AppState, type CliToolStatus, type TouchIdStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fillMissingIcons } from '@/lib/icons'
 
@@ -126,6 +126,50 @@ function TouchIdItem() {
   )
 }
 
+/** Shown only in the desktop app when `pkc` is bundled next to the executable. */
+function CliToolItem() {
+  const [status, setStatus] = useState<CliToolStatus>()
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    cliTool.status().then(setStatus, () => {})
+  }, [])
+
+  if (!status?.bundled) return null
+
+  async function toggle() {
+    setBusy(true)
+    try {
+      const next = status?.installed ? await cliTool.uninstall() : await cliTool.install()
+      setStatus(next)
+      if (next.installed) {
+        toast.success(`Installed pkc at ${next.installed_path}`)
+      } else {
+        toast.success('Removed pkc symlink')
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const hint = status.installed
+    ? status.in_path
+      ? `Linked at ${status.installed_path}`
+      : `Linked at ${status.installed_path} (add its folder to PATH)`
+    : `Link bundled pkc CLI to ${status.target_path} for terminal and agent use`
+
+  return (
+    <Item title="Command-line tool (pkc)" hint={hint}>
+      <Button variant="outline" size="sm" onClick={toggle} disabled={busy} data-testid="cli-tool-toggle">
+        {busy ? <Loader2Icon className="animate-spin" /> : <TerminalIcon />}
+        {status.installed ? 'Remove' : 'Install pkc'}
+      </Button>
+    </Item>
+  )
+}
+
 export function SettingsPanel({ state, refresh }: { state: AppState; refresh: () => void }) {
   const theme = useThemePref()
   const [phraseOpen, setPhraseOpen] = useState(false)
@@ -133,6 +177,51 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
   const [phrase, setPhrase] = useState<string>()
   const [err, setErr] = useState<string>()
   const [fetching, setFetching] = useState(false)
+
+  // New vault dialog
+  const [newVaultOpen, setNewVaultOpen] = useState(false)
+  const [vaultName, setVaultName] = useState('')
+  const [vaultPw, setVaultPw] = useState('')
+  const [vaultPw2, setVaultPw2] = useState('')
+  const [vaultImport, setVaultImport] = useState<{ name: string; b64: string } | null>(null)
+  const [vaultBusy, setVaultBusy] = useState(false)
+  const [vaultErr, setVaultErr] = useState<string>()
+  const vaultFileRef = useRef<HTMLInputElement>(null)
+
+  async function submitNewVault(e: React.FormEvent) {
+    e.preventDefault()
+    const name = vaultName.trim()
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) {
+      return setVaultErr('Use 1–32 letters, digits, - or _')
+    }
+    if (!vaultImport && vaultPw.length < 8) {
+      return setVaultErr('Choose a master password of at least 8 characters')
+    }
+    if (!vaultImport && vaultPw !== vaultPw2) {
+      return setVaultErr('The passwords differ')
+    }
+    setVaultBusy(true)
+    setVaultErr(undefined)
+    try {
+      const r = await api.createVault({
+        name,
+        password: vaultPw,
+        import_b64: vaultImport?.b64,
+        select: true,
+      })
+      toast.success(r.sync ? `Vault ${r.name} ready · ${r.sync}` : `Vault ${r.name} ready`)
+      setNewVaultOpen(false)
+      setVaultName('')
+      setVaultPw('')
+      setVaultPw2('')
+      setVaultImport(null)
+      refresh()
+    } catch (x) {
+      setVaultErr(x instanceof Error ? x.message : String(x))
+    } finally {
+      setVaultBusy(false)
+    }
+  }
 
   // Change master password dialog
   const [passwdOpen, setPasswdOpen] = useState(false)
@@ -288,6 +377,71 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       <section className="space-y-1">
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Vault</h3>
         <div className="divide-y rounded-xl border px-4">
+          <Item
+            title="Vaults"
+            hint={
+              state.vaults && state.vaults.length > 1
+                ? `Active: ${state.vault ?? 'main'}${state.default_vault ? ` · default for CLI: ${state.default_vault}` : ''}`
+                : 'Keep separate KeePass files under the same Pubky identity'
+            }
+          >
+            <div className="flex items-center gap-2">
+              {state.vaults && state.vaults.length > 1 && (
+                <Select
+                  value={state.vault ?? 'main'}
+                  onValueChange={async (name) => {
+                    if (name === state.vault) return
+                    try {
+                      await api.selectVault(name)
+                      refresh()
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : String(e))
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-32" data-testid="settings-vault-select" aria-label="Active vault">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {state.vaults.map((v) => (
+                      <SelectItem key={v} value={v}>
+                        {v}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {state.vault && state.default_vault && state.vault !== state.default_vault && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="set-default-vault"
+                  onClick={async () => {
+                    try {
+                      await api.setDefaultVault(state.vault!)
+                      toast.success(`${state.vault} is now the default vault`)
+                      refresh()
+                    } catch (e) {
+                      toast.error(e instanceof Error ? e.message : String(e))
+                    }
+                  }}
+                >
+                  Make default
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="new-vault"
+                onClick={() => {
+                  setVaultErr(undefined)
+                  setNewVaultOpen(true)
+                }}
+              >
+                <FolderPlusIcon />New vault…
+              </Button>
+            </div>
+          </Item>
           {isSynced && (
             <Item title="Sync" hint="After every change and every minute; offline edits merge once you're back online">
               <span className="text-muted-foreground text-sm" data-testid="settings-sync">{lastSync(state.last_sync)}</span>
@@ -358,6 +512,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       <section className="space-y-1">
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Agents</h3>
         <div className="divide-y rounded-xl border px-4">
+          <CliToolItem />
           <Item title="One-time codes" hint="Let agents get TOTP codes with pkc totp">
             <Switch checked={!!state.allow_totp} onCheckedChange={(v) => set('allow_totp', String(v))} aria-label="One-time codes" />
           </Item>
@@ -370,6 +525,82 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
       <p className="text-muted-foreground text-xs">
         pkc {state.version} · {state.shell} · {state.vault ?? 'main'} · {state.home}
       </p>
+
+      <Dialog
+        open={newVaultOpen}
+        onOpenChange={(o) => {
+          setNewVaultOpen(o)
+          if (!o) {
+            setVaultName('')
+            setVaultPw('')
+            setVaultPw2('')
+            setVaultImport(null)
+            setVaultErr(undefined)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader><DialogTitle>New vault</DialogTitle></DialogHeader>
+          <form id="new-vault-form" className="space-y-3" onSubmit={submitNewVault}>
+            <div className="space-y-1.5">
+              <Label htmlFor="nv-name">Vault name</Label>
+              <Input
+                id="nv-name"
+                autoFocus
+                placeholder="work"
+                value={vaultName}
+                onChange={(e) => setVaultName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="nv-pw">{vaultImport ? 'Password of this .kdbx file' : 'Master password'}</Label>
+              <PasswordInput id="nv-pw" autoComplete="new-password" value={vaultPw} onChange={(e) => setVaultPw(e.target.value)} />
+              {!vaultImport && vaultPw && <StrengthBar password={vaultPw} />}
+            </div>
+            {!vaultImport && (
+              <div className="space-y-1.5">
+                <Label htmlFor="nv-pw2">Repeat master password</Label>
+                <PasswordInput id="nv-pw2" autoComplete="new-password" value={vaultPw2} onChange={(e) => setVaultPw2(e.target.value)} />
+                {vaultPw2 && vaultPw2 !== vaultPw && <p className="text-destructive text-xs">The passwords differ</p>}
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <input
+                ref={vaultFileRef}
+                type="file"
+                accept=".kdbx"
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!f) return
+                  setVaultImport({ name: f.name, b64: await fileToBase64(f) })
+                }}
+              />
+              <Button type="button" variant="ghost" size="sm" onClick={() => vaultFileRef.current?.click()}>
+                <UploadIcon />{vaultImport ? `Importing ${vaultImport.name}` : 'Import .kdbx (optional)'}
+              </Button>
+              {vaultImport && (
+                <Button type="button" variant="ghost" size="xs" onClick={() => setVaultImport(null)}>
+                  Clear
+                </Button>
+              )}
+            </div>
+            {vaultErr && <p className="text-destructive text-sm" role="alert">{vaultErr}</p>}
+          </form>
+          <DialogFooter>
+            <Button variant="ghost" type="button" onClick={() => setNewVaultOpen(false)}>Cancel</Button>
+            <Button
+              type="submit"
+              form="new-vault-form"
+              disabled={vaultBusy || !vaultName.trim() || !vaultPw || (!vaultImport && (vaultPw.length < 8 || vaultPw !== vaultPw2))}
+            >
+              {vaultBusy && <Loader2Icon className="animate-spin" />}
+              Create vault
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={phraseOpen} onOpenChange={(o) => { setPhraseOpen(o); if (!o) { setPhrase(undefined); setPw(''); setErr(undefined) } }}>
         <DialogContent>

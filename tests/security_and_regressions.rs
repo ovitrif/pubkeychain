@@ -617,9 +617,9 @@ async fn web_api_ttl_never_and_origin_hardening() {
         }
     }
     assert!(!url.is_empty(), "pkc web did not print URL");
-    let (base, token) = url.split_once("/#token=").expect("url has #token=");
+    let (base, code) = url.split_once("/#code=").expect("url has #code=");
     let base = base.to_string();
-    let token = token.to_string();
+    let code = code.to_string();
 
     struct ChildGuard(std::process::Child);
     impl Drop for ChildGuard {
@@ -632,10 +632,41 @@ async fn web_api_ttl_never_and_origin_hardening() {
 
     let client = reqwest::Client::new();
 
-    // 1. Cross-origin POST must be rejected (403) even with valid bearer token.
+    // 1. Exchange bootstrap code for an HttpOnly; SameSite=Strict session cookie.
+    let exch = client
+        .post(format!("{base}/api/auth/exchange"))
+        .header("x-pkc-request", "1")
+        .json(&json!({ "code": code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(exch.status(), reqwest::StatusCode::OK);
+    let set_cookie = exch
+        .headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .expect("set-cookie header")
+        .to_string();
+    assert!(set_cookie.contains("HttpOnly"), "cookie must be HttpOnly: {set_cookie}");
+    assert!(set_cookie.contains("SameSite=Strict"), "cookie must be SameSite=Strict: {set_cookie}");
+    assert!(set_cookie.contains("Path=/api"), "cookie must be Path=/api: {set_cookie}");
+    let cookie = set_cookie.split(';').next().unwrap().to_string();
+
+    // Replaying the same one-time code from a different client (no cookie) must fail (401).
+    let replay = client
+        .post(format!("{base}/api/auth/exchange"))
+        .header("x-pkc-request", "1")
+        .json(&json!({ "code": code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    // 2. Cross-origin POST must be rejected (403) even with valid session cookie.
     let csrf = client
         .post(format!("{base}/api/state"))
-        .bearer_auth(&token)
+        .header("cookie", &cookie)
+        .header("x-pkc-request", "1")
         .header("Origin", "https://evil.example")
         .json(&json!({}))
         .send()
@@ -643,7 +674,17 @@ async fn web_api_ttl_never_and_origin_hardening() {
         .unwrap();
     assert_eq!(csrf.status(), reqwest::StatusCode::FORBIDDEN);
 
-    // 2. Unknown /api/* path must return 404 (not SPA HTML fallback) and nosniff header.
+    // Missing X-Pkc-Request header must also be rejected (403).
+    let no_hdr = client
+        .post(format!("{base}/api/state"))
+        .header("cookie", &cookie)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_hdr.status(), reqwest::StatusCode::FORBIDDEN);
+
+    // 3. Unknown /api/* path must return 404 (not SPA HTML fallback) and nosniff header.
     let missing = client
         .get(format!("{base}/api/does/not/exist"))
         .send()
@@ -662,11 +703,12 @@ async fn web_api_ttl_never_and_origin_hardening() {
         let client = client.clone();
         let method = method.to_string();
         let url = format!("{base}/api/{method}");
-        let token = token.clone();
+        let cookie = cookie.clone();
         async move {
             let resp = client
                 .post(url)
-                .bearer_auth(&token)
+                .header("cookie", &cookie)
+                .header("x-pkc-request", "1")
                 .json(&body)
                 .send()
                 .await
@@ -869,9 +911,9 @@ async fn web_api_optimistic_concurrency_and_trash_lifecycle() {
             break;
         }
     }
-    let (base, token) = url.split_once("/#token=").expect("url has #token=");
+    let (base, code) = url.split_once("/#code=").expect("url has #code=");
     let base = base.to_string();
-    let token = token.to_string();
+    let code = code.to_string();
 
     struct ChildGuard(std::process::Child);
     impl Drop for ChildGuard {
@@ -882,15 +924,33 @@ async fn web_api_optimistic_concurrency_and_trash_lifecycle() {
     }
     let _guard = ChildGuard(child);
     let client = reqwest::Client::new();
+    let exch = client
+        .post(format!("{base}/api/auth/exchange"))
+        .header("x-pkc-request", "1")
+        .json(&json!({ "code": code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(exch.status(), reqwest::StatusCode::OK);
+    let cookie = exch
+        .headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
 
     let call_raw = |method: &str, body: serde_json::Value| {
         let client = client.clone();
         let url = format!("{base}/api/{method}");
-        let token = token.clone();
+        let cookie = cookie.clone();
         async move {
             client
                 .post(url)
-                .bearer_auth(&token)
+                .header("cookie", &cookie)
+                .header("x-pkc-request", "1")
                 .json(&body)
                 .send()
                 .await

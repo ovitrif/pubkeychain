@@ -138,25 +138,23 @@ export function IconPicker({
   onClose: () => void
   onPick: (png: string | null) => void
 }) {
-  const [site, setSite] = useState<string>()
-  const [error, setError] = useState<string>()
-  const [loading, setLoading] = useState(false)
+  const [fetched, setFetched] = useState<{ forUrl: string; site?: string; error?: string }>()
   const file = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!open || !url.trim()) return
     let live = true
-    setLoading(true)
-    setError(undefined)
-    setSite(undefined)
     websiteIcon(url)
-      .then((png) => live && setSite(png))
-      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => live && setLoading(false))
+      .then((png) => live && setFetched({ forUrl: url, site: png }))
+      .catch((e) => live && setFetched({ forUrl: url, error: e instanceof Error ? e.message : String(e) }))
     return () => {
       live = false
     }
   }, [open, url])
+
+  const loading = open && !!url.trim() && fetched?.forUrl !== url
+  const site = fetched?.forUrl === url ? fetched.site : undefined
+  const error = fetched?.forUrl === url ? fetched.error : undefined
 
   const pick = async (png: string | null) => {
     onPick(png)

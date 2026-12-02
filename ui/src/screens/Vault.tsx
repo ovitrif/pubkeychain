@@ -24,8 +24,9 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AgentsPanel } from '@/components/AgentsPanel'
-import { Brand, Logo, shortPubky } from '@/components/Brand'
-import { EntryEditor, blankEntry } from '@/components/EntryEditor'
+import { Brand, Logo } from '@/components/Brand'
+import { EntryEditor } from '@/components/EntryEditor'
+import { blankEntry, shortPubky } from '@/lib/helpers'
 import { EntryView } from '@/components/EntryView'
 import { EntryIcon } from '@/components/EntryIcon'
 import { Generator } from '@/components/Generator'
@@ -128,33 +129,6 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     }
   }, [])
 
-  const selectedRef = useRef<string>(undefined)
-  useEffect(() => {
-    selectedRef.current = selected
-  }, [selected])
-  useEffect(() => {
-    load()
-    const on = () => {
-      load()
-      loadDetail(selectedRef.current)
-    }
-    window.addEventListener('pkc:icons', on)
-    return () => window.removeEventListener('pkc:icons', on)
-  }, [load, loadDetail])
-  // Reload entries only when vault contents actually changed (writes, reloads, pulls/merges),
-  // not on no-op periodic background syncs which would otherwise reset the idle-lock timer.
-  const prevRev = useRef<number | undefined>(state.vault_rev)
-  useEffect(() => {
-    if (state.vault_rev !== undefined && state.vault_rev !== prevRev.current) {
-      prevRev.current = state.vault_rev
-      load()
-      if (!editing && selectedRef.current) loadDetail(selectedRef.current)
-    }
-  }, [state.vault_rev, editing, load, loadDetail])
-  useEffect(() => {
-    loadDetail(selected)
-  }, [selected, loadDetail])
-
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     return entries.filter((e) => {
@@ -165,13 +139,99 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
     })
   }, [entries, view, query])
 
+  const activeId = query.trim() && visible.length && !visible.some((e) => e.uuid === selected) ? visible[0].uuid : selected
+  const activeIdRef = useRef<string>(undefined)
   useEffect(() => {
-    if (query.trim() && visible.length && !visible.some((e) => e.uuid === selected)) setSelected(visible[0].uuid)
-  }, [query, visible, selected])
+    activeIdRef.current = activeId
+  }, [activeId])
 
   useEffect(() => {
-    list.current?.querySelector(`[data-entry="${selected}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [selected, expanded])
+    let live = true
+    const reload = () => {
+      void api.entries().then(
+        (r) => {
+          if (!live) return
+          setEntries(r.entries)
+          setGroups(r.groups)
+          setIcons(r.icons ?? {})
+        },
+        () => {
+          if (live) refresh()
+        },
+      )
+    }
+    reload()
+    const on = () => {
+      reload()
+      void loadDetail(activeIdRef.current)
+    }
+    window.addEventListener('pkc:icons', on)
+    return () => {
+      live = false
+      window.removeEventListener('pkc:icons', on)
+    }
+  }, [refresh, loadDetail])
+  // Reload entries only when vault contents actually changed (writes, reloads, pulls/merges),
+  // not on no-op periodic background syncs which would otherwise reset the idle-lock timer.
+  const editingRef = useRef(editing)
+  useEffect(() => {
+    editingRef.current = editing
+  }, [editing])
+  const prevRev = useRef<number | undefined>(state.vault_rev)
+  useEffect(() => {
+    if (state.vault_rev === undefined || state.vault_rev === prevRev.current) return
+    prevRev.current = state.vault_rev
+    let live = true
+    void api.entries().then(
+      (r) => {
+        if (!live) return
+        setEntries(r.entries)
+        setGroups(r.groups)
+        setIcons(r.icons ?? {})
+      },
+      () => {
+        if (live) refresh()
+      },
+    )
+    if (!editingRef.current && activeIdRef.current) {
+      const id = activeIdRef.current
+      const seq = ++detailSeq.current
+      void api.entry(id).then(
+        (d) => {
+          if (live && seq === detailSeq.current) setDetail(d)
+        },
+        () => {
+          if (live && seq === detailSeq.current) setDetail(undefined)
+        },
+      )
+    }
+    return () => {
+      live = false
+    }
+  }, [state.vault_rev, refresh])
+
+  useEffect(() => {
+    const seq = ++detailSeq.current
+    if (!activeId) return
+    let live = true
+    void api.entry(activeId).then(
+      (d) => {
+        if (live && seq === detailSeq.current) setDetail(d)
+      },
+      () => {
+        if (live && seq === detailSeq.current) setDetail(undefined)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [activeId])
+
+  const activeDetail = activeId && detail?.uuid === activeId ? detail : undefined
+
+  useEffect(() => {
+    list.current?.querySelector(`[data-entry="${activeId}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [activeId, expanded])
 
   const counts = useMemo(() => {
     const m: Record<string, number> = {}
@@ -205,7 +265,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
   const mini = layout === 'mini'
 
   async function copy(what: 'password' | 'username' | 'code') {
-    const e = detail?.uuid === selected ? detail : undefined
+    const e = activeDetail
     if (!e) return
     try {
       if (what === 'code') {
@@ -224,60 +284,62 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
   }
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
-  keys.current = (e: KeyboardEvent) => {
-    if (editing || genOpen || document.querySelector('[role="dialog"]')) return
-    const meta = e.metaKey || e.ctrlKey
-    const inSearch = e.target === search.current
-    const inField = editable(e.target) && !inSearch
-    const k = e.key.toLowerCase()
-    if ((meta && (k === 'f' || k === 'k')) || (!inField && !inSearch && e.key === '/')) {
-      e.preventDefault()
-      search.current?.focus()
-      search.current?.select()
-      return
-    }
-    if (meta && e.key === ',') {
-      e.preventDefault()
-      setView({ kind: 'settings' })
-      return
-    }
-    if (inField) return
-    if (meta && !e.shiftKey && !e.altKey) {
-      const action = { n: () => setEditing(blankEntry(groupForNew)), e: () => detail && setEditing(detail), l: async () => { await api.lock(); refresh() }, g: () => setGenOpen(true), b: () => copy('username'), t: () => copy('code') }[k]
-      if (k === 'c' && selected && !window.getSelection()?.toString() && !(inSearch && search.current!.selectionStart !== search.current!.selectionEnd)) {
+  useEffect(() => {
+    keys.current = (e: KeyboardEvent) => {
+      if (editing || genOpen || document.querySelector('[role="dialog"]')) return
+      const meta = e.metaKey || e.ctrlKey
+      const inSearch = e.target === search.current
+      const inField = editable(e.target) && !inSearch
+      const k = e.key.toLowerCase()
+      if ((meta && (k === 'f' || k === 'k')) || (!inField && !inSearch && e.key === '/')) {
         e.preventDefault()
-        copy('password')
-      } else if (action) {
-        e.preventDefault()
-        action()
+        search.current?.focus()
+        search.current?.select()
+        return
       }
-      return
+      if (meta && e.key === ',') {
+        e.preventDefault()
+        setView({ kind: 'settings' })
+        return
+      }
+      if (inField) return
+      if (meta && !e.shiftKey && !e.altKey) {
+        const action = { n: () => setEditing(blankEntry(groupForNew)), e: () => activeDetail && setEditing(activeDetail), l: async () => { await api.lock(); refresh() }, g: () => setGenOpen(true), b: () => copy('username'), t: () => copy('code') }[k]
+        if (k === 'c' && activeId && !window.getSelection()?.toString() && !(inSearch && search.current!.selectionStart !== search.current!.selectionEnd)) {
+          e.preventDefault()
+          copy('password')
+        } else if (action) {
+          e.preventDefault()
+          action()
+        }
+        return
+      }
+      if (shell === 'desktop' && !inSearch && k === 'f' && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        toggleMini()
+        return
+      }
+      if (!listView) return
+      const i = visible.findIndex((x) => x.uuid === activeId)
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const next = visible[Math.min(visible.length - 1, Math.max(0, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))]
+        if (next) setSelected(next.uuid)
+      } else if (mini && activeId && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !(inSearch && query)) {
+        e.preventDefault()
+        setExpanded(e.key === 'ArrowRight')
+      } else if (e.key === 'Enter' && activeId) {
+        e.preventDefault()
+        if (mini) setExpanded((x) => !x)
+      } else if (e.key === 'Escape') {
+        if (inSearch && query) setQuery('')
+        else if (mini && expanded) setExpanded(false)
+        else (e.target as HTMLElement).blur?.()
+      } else if (!inSearch && e.key.length === 1 && !e.altKey && /\S/.test(e.key)) {
+        search.current?.focus()
+      }
     }
-    if (shell === 'desktop' && !inSearch && k === 'f' && !e.altKey && !e.shiftKey) {
-      e.preventDefault()
-      toggleMini()
-      return
-    }
-    if (!listView) return
-    const i = visible.findIndex((x) => x.uuid === selected)
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      const next = visible[Math.min(visible.length - 1, Math.max(0, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))]
-      if (next) setSelected(next.uuid)
-    } else if (mini && selected && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !(inSearch && query)) {
-      e.preventDefault()
-      setExpanded(e.key === 'ArrowRight')
-    } else if (e.key === 'Enter' && selected) {
-      e.preventDefault()
-      if (mini) setExpanded((x) => !x)
-    } else if (e.key === 'Escape') {
-      if (inSearch && query) setQuery('')
-      else if (mini && expanded) setExpanded(false)
-      else (e.target as HTMLElement).blur?.()
-    } else if (!inSearch && e.key.length === 1 && !e.altKey && /\S/.test(e.key)) {
-      search.current?.focus()
-    }
-  }
+  })
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e)
     window.addEventListener('keydown', on)
@@ -414,12 +476,34 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
             <NavItem testid="nav-agents" active={view.kind === 'agents'} icon={<BotIcon className="size-4" />} label="Agents" onClick={() => setView({ kind: 'agents' })} />
             <NavItem testid="nav-settings" active={view.kind === 'settings'} icon={<SettingsIcon className="size-4" />} label="Settings" onClick={() => setView({ kind: 'settings' })} />
             <div className="text-muted-foreground flex items-center gap-2 px-2.5 pt-2 text-xs">
-              <span className={`size-2 rounded-full ${state.agent.running ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
-              <span className="truncate">
+              <span className={`size-2 shrink-0 rounded-full ${state.agent.running ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
+              <span className="min-w-0 flex-1 truncate">
                 {state.synced || state.auto_sync ? shortPubky(state.pubky) : 'Local only'}
               </span>
               {state.vault && state.vaults && state.vaults.length > 1 && (
-                <Badge variant="outline" className="ml-auto text-[10px]">{state.vault}</Badge>
+                <Select
+                  value={state.vault}
+                  onValueChange={async (name) => {
+                    if (name === state.vault) return
+                    try {
+                      await api.selectVault(name)
+                      refresh()
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : String(err))
+                    }
+                  }}
+                >
+                  <SelectTrigger size="sm" className="h-6 w-auto max-w-28 gap-1 px-2 text-[11px]" data-testid="vault-switcher" aria-label="Switch vault">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {state.vaults.map((v) => (
+                      <SelectItem key={v} value={v}>
+                        {v}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
             </div>
           </div>
@@ -450,12 +534,12 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                   <button
                     data-entry={e.uuid}
                     role="option"
-                    aria-selected={selected === e.uuid}
+                    aria-selected={activeId === e.uuid}
                     onClick={() => {
-                      if (mini) setExpanded(selected !== e.uuid || !expanded)
+                      if (mini) setExpanded(activeId !== e.uuid || !expanded)
                       setSelected(e.uuid)
                     }}
-                    className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${selected === e.uuid ? 'glint bg-linear-to-r from-primary/10 via-accent/60 to-accent/40' : 'hover:bg-accent/50'}`}
+                    className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left ${activeId === e.uuid ? 'glint bg-linear-to-r from-primary/10 via-accent/60 to-accent/40' : 'hover:bg-accent/50'}`}
                   >
                     <EntryIcon src={e.icon && icons[e.icon]} title={e.title} />
                     <div className="min-w-0 flex-1">
@@ -465,10 +549,10 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                       </p>
                     </div>
                     {e.has_totp && <Badge variant="outline" className="text-[10px]">2FA</Badge>}
-                    <ChevronRightIcon className={cn('text-muted-foreground size-4 transition-transform', mini && selected === e.uuid && expanded ? 'rotate-90' : 'opacity-0 group-hover:opacity-100')} />
+                    <ChevronRightIcon className={cn('text-muted-foreground size-4 transition-transform', mini && activeId === e.uuid && expanded ? 'rotate-90' : 'opacity-0 group-hover:opacity-100')} />
                   </button>
-                  {mini && expanded && selected === e.uuid && detail?.uuid === e.uuid && (
-                    <div className="surface my-1 overflow-hidden rounded-xl border" data-testid="inline-detail">{entryView(detail)}</div>
+                  {mini && expanded && activeId === e.uuid && activeDetail && (
+                    <div className="surface my-1 overflow-hidden rounded-xl border" data-testid="inline-detail">{entryView(activeDetail)}</div>
                   )}
                   </div>
                 ))}
@@ -481,7 +565,7 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
             </section>
             {!mini && (
               <main className="min-w-0 flex-1">
-                {detail ? entryView(detail) : (
+                {activeDetail ? entryView(activeDetail) : (
                   <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 text-sm">
                     <KeyRoundIcon className="size-8 opacity-30" />
                     Select an entry

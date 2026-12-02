@@ -48,10 +48,26 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    refresh()
-    const t = setInterval(refresh, 4000)
-    return () => clearInterval(t)
-  }, [refresh])
+    let live = true
+    const poll = () => {
+      void api.state().then(
+        (s) => {
+          if (!live) return
+          setState(s)
+          setError(undefined)
+        },
+        (e) => {
+          if (live) setError(String(e instanceof Error ? e.message : e))
+        },
+      )
+    }
+    poll()
+    const t = setInterval(poll, 4000)
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+  }, [])
 
   const screen = !state ? undefined : !state.configured || settingUp ? 'setup' : !state.unlocked ? 'unlock' : 'vault'
   useEffect(() => {
@@ -81,9 +97,9 @@ export default function App() {
       />
     )
   } else if (!state.unlocked) {
-    body = <Unlock state={state} onUnlocked={refresh} />
+    body = <Unlock key={state.vault ?? 'main'} state={state} onUnlocked={refresh} />
   } else {
-    body = <Vault state={state} refresh={refresh} />
+    body = <Vault key={state.vault ?? 'main'} state={state} refresh={refresh} />
   }
 
   return (

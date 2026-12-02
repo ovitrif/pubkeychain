@@ -27,19 +27,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { TotpCode, useTotp } from '@/components/Totp'
+import { TotpCode } from '@/components/Totp'
 import { EntryIcon } from '@/components/EntryIcon'
 import { EntryHistory } from '@/components/EntryHistory'
 import { cn } from '@/lib/utils'
-import { api, copySecret, downloadBase64, external, fileToBase64, type EntryDetail, type SyncResult } from '@/lib/api'
+import { api, copySecret, downloadBase64, external, fileToBase64, type EntryDetail } from '@/lib/api'
+import { syncToast, useTotp } from '@/lib/helpers'
 
 
 const shq = (s: string) => (/^[\w@%+=:,./#-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`)
-export function syncToast(prefix: string, sync: SyncResult) {
-  if (!sync) toast.success(prefix)
-  else if (sync.ok) toast.success(`${prefix} · ${sync.message}`)
-  else toast.warning(`${prefix}, sync failed (kept locally): ${sync.message}`)
-}
 
 export function Row({
   label,

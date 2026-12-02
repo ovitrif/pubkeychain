@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { EntryIcon } from '@/components/EntryIcon'
-import { syncToast } from '@/components/EntryView'
+import { syncToast } from '@/lib/helpers'
 import { api, type EntryInfo } from '@/lib/api'
 
 export function TrashPanel({ onChanged }: { onChanged: () => void }) {
@@ -33,8 +33,21 @@ export function TrashPanel({ onChanged }: { onChanged: () => void }) {
   }, [])
 
   useEffect(() => {
-    load()
-  }, [load])
+    let live = true
+    void api.trash().then(
+      (r) => {
+        if (!live) return
+        setEntries(r.entries)
+        setIcons(r.icons ?? {})
+      },
+      (e) => {
+        if (live) toast.error(e instanceof Error ? e.message : String(e))
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [])
 
   async function restore(e: EntryInfo) {
     setBusy(true)

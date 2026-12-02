@@ -18,8 +18,14 @@ export function Generator({ onUse }: { onUse?: (pw: string) => void }) {
   }, [length, symbols])
 
   useEffect(() => {
-    regen()
-  }, [regen])
+    let live = true
+    void api.generate(length, symbols).then((r) => {
+      if (live) setValue(r.password)
+    })
+    return () => {
+      live = false
+    }
+  }, [length, symbols])
 
   return (
     <div className="space-y-4">
