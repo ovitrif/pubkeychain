@@ -526,7 +526,13 @@ export function Vault({ state, refresh }: { state: AppState; refresh: () => void
                 {visible.length === 0 && (
                   <div className="text-muted-foreground flex flex-col items-center gap-2 py-16 text-sm">
                     <KeyRoundIcon className="size-6 opacity-50" />
-                    {entries.length === 0 ? 'Your vault is empty' : 'No matches'}
+                    {entries.length === 0
+                      ? 'Your vault is empty'
+                      : query.trim()
+                        ? 'No matches'
+                        : view.kind === 'totp'
+                          ? 'No entries with one-time codes'
+                          : 'No entries in this group'}
                   </div>
                 )}
                 {visible.map((e) => (

@@ -295,11 +295,15 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
           {step === 'password' && (
             <>
               <div className="space-y-1">
-                <h2 className="text-lg font-semibold">{existing ? 'Vault password' : 'Choose a master password'}</h2>
+                <h2 className="text-lg font-semibold">
+                  {importFile ? `Unlock ${importFile.name}` : existing ? 'Vault password' : 'Choose a master password'}
+                </h2>
                 <p className="text-muted-foreground text-sm">
-                  {existing
-                    ? 'The master password of the vault you are restoring or importing. A new vault uses it too.'
-                    : 'It encrypts your vault. It is never sent anywhere and cannot be recovered, so make it long and memorable.'}
+                  {importFile
+                    ? `Enter the master password that unlocks ${importFile.name}.`
+                    : existing
+                      ? "Enter your synced vault's master password, or choose a new one if this identity doesn't have a vault yet."
+                      : 'It encrypts your vault. It is never sent anywhere and cannot be recovered, so make it long and memorable.'}
                 </p>
               </div>
               <div className="space-y-2">
@@ -307,12 +311,12 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
                 <PasswordInput
                   id="pw"
                   autoFocus
-                  autoComplete="new-password"
+                  autoComplete={existing ? 'current-password' : 'new-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && canNext() && next()}
                 />
-                <StrengthBar password={password} />
+                {!existing && <StrengthBar password={password} />}
               </div>
               {!existing && (
                 <div className="space-y-2">
@@ -334,7 +338,10 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
           {step === 'working' && (
             <div className="flex flex-col items-center gap-4 py-10">
               <Loader2Icon className="text-primary-ink size-8 animate-spin" />
-              <p className="text-muted-foreground text-sm">Setting up your vault{offline ? '' : ' and syncing'}…</p>
+              <p className="text-muted-foreground text-sm">
+                {importFile ? 'Importing your vault' : existing ? 'Opening your vault' : 'Creating your vault'}
+                {offline ? '' : ' and syncing'}…
+              </p>
             </div>
           )}
 
@@ -410,7 +417,15 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
             </Button>
           ) : step !== 'working' ? (
             <Button onClick={next} disabled={!canNext()}>
-              {step === 'welcome' ? 'Get started' : step === 'password' ? 'Create vault' : 'Continue'}
+              {step === 'welcome'
+                ? 'Get started'
+                : step === 'password'
+                  ? importFile
+                    ? 'Import vault'
+                    : existing
+                      ? 'Open vault'
+                      : 'Create vault'
+                  : 'Continue'}
               <ArrowRightIcon />
             </Button>
           ) : null}

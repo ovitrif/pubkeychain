@@ -29,7 +29,7 @@ function Code({ code }: { code: string }) {
       <Button
         variant="ghost"
         size="icon-sm"
-        className="absolute top-2 right-2"
+        className="bg-muted/90 hover:bg-muted absolute top-2 right-2"
         aria-label="Copy"
         onClick={() => navigator.clipboard.writeText(code.replace(/^(\/\/|#) .*\n/, '')).then(() => toast('Copied'))}
       >

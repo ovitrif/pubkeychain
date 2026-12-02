@@ -154,8 +154,8 @@ export function Unlock({ state, onUnlocked }: { state: AppState; onUnlocked: () 
           )}
         </div>
         <p className="text-muted-foreground text-xs leading-relaxed">
-          Unlocking also lets your agents use secrets through <code>pkc run</code>, <code>pkc http</code> and{' '}
-          <code>pkc totp</code> until the vault locks.
+          Unlocking also lets your agents use secrets through <code>pkc run</code>, <code>pkc http</code>,{' '}
+          <code>pkc totp</code> and <code>pkc mcp</code> until the vault locks.
         </p>
       </form>
     </div>

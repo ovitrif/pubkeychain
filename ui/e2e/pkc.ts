@@ -83,6 +83,7 @@ export async function setup(
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByLabel('Master password').fill(o.password)
   if (!o.existing) await page.getByLabel('Repeat it').fill(o.password)
-  await page.getByRole('button', { name: 'Create vault' }).click()
+  const submitLabel = o.importFile ? 'Import vault' : o.existing ? 'Open vault' : 'Create vault'
+  await page.getByRole('button', { name: submitLabel }).click()
   await expect(page.getByRole('heading', { name: "You're set" })).toBeVisible({ timeout: 60_000 })
 }

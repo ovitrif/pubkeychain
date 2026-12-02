@@ -358,16 +358,20 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             }
           >
             <div className="flex items-center gap-1.5">
-              <code className="max-w-72 truncate text-xs" data-testid="settings-pubky">{state.pubky ?? 'Not connected'}</code>
-              {state.pubky && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Copy pubky"
-                  onClick={() => navigator.clipboard.writeText(state.pubky ?? '').then(() => toast('Pubky copied'))}
-                >
-                  <CopyIcon />
-                </Button>
+              {state.pubky ? (
+                <>
+                  <code className="max-w-72 truncate text-xs" title={state.pubky} data-testid="settings-pubky">{state.pubky}</code>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Copy pubky"
+                    onClick={() => navigator.clipboard.writeText(state.pubky ?? '').then(() => toast('Pubky copied'))}
+                  >
+                    <CopyIcon />
+                  </Button>
+                </>
+              ) : (
+                <span className="text-muted-foreground text-sm" data-testid="settings-pubky">Not connected</span>
               )}
             </div>
           </Item>
@@ -492,7 +496,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
             </div>
           </Item>
           <TouchIdItem />
-          <Item title="Master password" hint="Re-encrypts this vault and updates your synced copy">
+          <Item title="Master password" hint={isSynced ? 'Re-encrypts this vault and updates your synced copy' : 'Re-encrypts this local vault'}>
             <Button variant="outline" size="sm" onClick={() => { setPasswdErr(undefined); setPasswdOpen(true) }} data-testid="change-password">
               <LockKeyholeIcon />Change…
             </Button>
@@ -518,7 +522,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
           </Item>
           <Item title="File" hint="A standard KDBX 4 file; open it in any KeePass app">
             <div className="flex items-center gap-1.5">
-              <code className="max-w-72 truncate text-xs">{state.vault_path}</code>
+              <code className="max-w-72 truncate text-xs" title={state.vault_path}>{state.vault_path}</code>
               {state.vault_path && (
                 <Button
                   variant="ghost"
@@ -565,7 +569,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
         }}
       >
         <DialogContent>
-          <DialogHeader><DialogTitle>New vault</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{vaultImport ? 'Import vault' : 'New vault'}</DialogTitle></DialogHeader>
           <form id="new-vault-form" className="space-y-3" onSubmit={submitNewVault}>
             <div className="space-y-1.5">
               <Label htmlFor="nv-name">Vault name</Label>
@@ -578,8 +582,8 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="nv-pw">{vaultImport ? 'Password of this .kdbx file' : 'Master password'}</Label>
-              <PasswordInput id="nv-pw" autoComplete="new-password" value={vaultPw} onChange={(e) => setVaultPw(e.target.value)} />
+              <Label htmlFor="nv-pw">{vaultImport ? `Master password for ${vaultImport.name}` : 'Master password'}</Label>
+              <PasswordInput id="nv-pw" autoComplete={vaultImport ? 'current-password' : 'new-password'} value={vaultPw} onChange={(e) => setVaultPw(e.target.value)} />
               {!vaultImport && vaultPw && <StrengthBar password={vaultPw} />}
             </div>
             {!vaultImport && (
@@ -621,7 +625,7 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               disabled={vaultBusy || !vaultName.trim() || !vaultPw || (!vaultImport && (vaultPw.length < 8 || vaultPw !== vaultPw2))}
             >
               {vaultBusy && <Loader2Icon className="animate-spin" />}
-              Create vault
+              {vaultImport ? 'Import vault' : 'Create vault'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -773,10 +777,14 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
               <Textarea rows={2} placeholder="twelve words separated by spaces" value={connectPhrase} onChange={(e) => setConnectPhrase(e.target.value)} className="font-mono" />
             )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="connect-invite">Invite code <span className="text-muted-foreground">(for new accounts)</span></Label>
-              <Input id="connect-invite" placeholder="XXXX-XXXX-XXXX" value={connectInvite} onChange={(e) => setConnectInvite(e.target.value)} className="font-mono" />
-            </div>
+            {connectId !== 'ring' && (
+              <div className="space-y-1.5">
+                <Label htmlFor="connect-invite">
+                  Invite code {connectId !== 'new' && <span className="text-muted-foreground">(only for new accounts)</span>}
+                </Label>
+                <Input id="connect-invite" placeholder="XXXX-XXXX-XXXX" value={connectInvite} onChange={(e) => setConnectInvite(e.target.value)} className="font-mono" />
+              </div>
+            )}
 
             {connectId === 'ring' && (
               <div className="flex flex-col items-center gap-2 rounded-xl border p-4">

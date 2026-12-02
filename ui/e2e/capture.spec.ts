@@ -158,7 +158,7 @@ test('capture footage', async ({ page, pkc }) => {
   await hold(page, 900)
   await click(page, page.getByRole('button', { name: 'Continue' }))
   await typeIn(page, page.getByLabel('Master password'), DEMO_PASSWORD, 35)
-  await click(page, page.getByRole('button', { name: 'Create vault' }))
+  await click(page, page.getByRole('button', { name: 'Import vault' }))
   await expect(page.getByRole('heading', { name: "You're set" })).toBeVisible({ timeout: 60_000 })
   await hold(page, 1200)
   await click(page, page.getByRole('button', { name: 'Open my vault' }), 100)
