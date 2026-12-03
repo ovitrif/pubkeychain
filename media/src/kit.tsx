@@ -18,44 +18,46 @@ export const easeInOut = Easing.bezier(0.65, 0, 0.35, 1)
 export const fade = (f: number, a: number, b: number, from = 0, to = 1) =>
   interpolate(f, [a, b], [from, to], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
 
-/** Dark stage with two slow lime glows, a faint receding grid and grain. */
-export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ glow = 1, grid = 1 }) => {
+/** Dark stage with calm ambient lime glows and subtle grain (optional grid off by default). */
+export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ glow = 1, grid = 0 }) => {
   const f = useCurrentFrame()
-  const ax = 30 + Math.sin(f / 90) * 12
-  const ay = 20 + Math.cos(f / 110) * 8
-  const bx = 75 + Math.cos(f / 130) * 10
-  const by = 85 + Math.sin(f / 100) * 6
+  const ax = 28 + Math.sin(f / 110) * 10
+  const ay = 18 + Math.cos(f / 130) * 7
+  const bx = 76 + Math.cos(f / 150) * 8
+  const by = 86 + Math.sin(f / 120) * 6
   return (
     <AbsoluteFill style={{ background: c.bg, overflow: 'hidden' }}>
       <AbsoluteFill
         style={{
           opacity: glow,
-          background: `radial-gradient(60% 55% at ${ax}% ${ay}%, rgba(200,255,0,0.13), transparent 70%),
-            radial-gradient(50% 50% at ${bx}% ${by}%, rgba(90,140,0,0.16), transparent 70%)`,
+          background: `radial-gradient(58% 52% at ${ax}% ${ay}%, rgba(200,255,0,0.09), transparent 72%),
+            radial-gradient(48% 48% at ${bx}% ${by}%, rgba(90,140,0,0.11), transparent 72%)`,
         }}
       />
-      <AbsoluteFill style={{ perspective: 900, opacity: 0.55 * grid }}>
-        <div
-          style={{
-            position: 'absolute',
-            left: '-50%',
-            right: '-50%',
-            top: '55%',
-            height: '120%',
-            transform: 'rotateX(72deg)',
-            transformOrigin: 'top center',
-            backgroundImage: `linear-gradient(${c.line} 1px, transparent 1px), linear-gradient(90deg, ${c.line} 1px, transparent 1px)`,
-            backgroundSize: '80px 80px',
-            backgroundPosition: `0 ${(f * 1.2) % 80}px`,
-            maskImage: 'linear-gradient(to bottom, transparent, black 30%, transparent 85%)',
-          }}
-        />
-      </AbsoluteFill>
-      <AbsoluteFill style={{ background: 'radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0,0,0,0.75))' }} />
-      <AbsoluteFill style={{ opacity: 0.07, mixBlendMode: 'overlay' }}>
+      {grid > 0 && (
+        <AbsoluteFill style={{ perspective: 900, opacity: 0.45 * grid }}>
+          <div
+            style={{
+              position: 'absolute',
+              left: '-50%',
+              right: '-50%',
+              top: '55%',
+              height: '120%',
+              transform: 'rotateX(72deg)',
+              transformOrigin: 'top center',
+              backgroundImage: `linear-gradient(${c.line} 1px, transparent 1px), linear-gradient(90deg, ${c.line} 1px, transparent 1px)`,
+              backgroundSize: '80px 80px',
+              backgroundPosition: `0 ${(f * 1.2) % 80}px`,
+              maskImage: 'linear-gradient(to bottom, transparent, black 30%, transparent 85%)',
+            }}
+          />
+        </AbsoluteFill>
+      )}
+      <AbsoluteFill style={{ background: 'radial-gradient(125% 95% at 50% 50%, transparent 55%, rgba(0,0,0,0.68))' }} />
+      <AbsoluteFill style={{ opacity: 0.045, mixBlendMode: 'overlay' }}>
         <svg width="100%" height="100%">
           <filter id="grain">
-            <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed={f % 7} />
+            <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed={f % 7} />
           </filter>
           <rect width="100%" height="100%" filter="url(#grain)" />
         </svg>
@@ -262,7 +264,7 @@ export const Lights: React.FC<{ k: number; cy: number }> = ({ k, cy }) => (
   </div>
 )
 
-/** A recorded clip, played from `from` seconds at `rate`, with an eased camera over `keys`. */
+/** A recorded clip, played from `from` seconds at `rate`, with an optional camera over `keys`. */
 export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, height, source }) => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
@@ -288,15 +290,15 @@ export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, he
           trimBefore={Math.round(from * fps)}
           playbackRate={rate}
           muted
-          style={{ width, height, objectFit: 'cover' }}
+          style={{ width, height, objectFit: 'contain' }}
         />
-        {source && <Lights k={width / source[0]} cy={src === '09-generator' ? 24 : 25.25} />}
       </div>
+      {source && <Lights k={width / source[0]} cy={src === '09-generator' ? 24 : 25.25} />}
     </div>
   )
 }
 
-/** A frameless desktop window like the app's: the page runs under the window buttons; macOS rounds it by 17 pt. */
+/** A frameless macOS desktop window: crisp hairline rim, calm layered shadow, no fake gloss. */
 export const AppWindow: React.FC<{ width: number; height: number; children: React.ReactNode; radius: number }> = ({ width, height, children, radius }) => {
   return (
     <div
@@ -307,7 +309,8 @@ export const AppWindow: React.FC<{ width: number; height: number; children: Reac
         overflow: 'hidden',
         position: 'relative',
         background: '#0b0c0a',
-        boxShadow: '0 50px 120px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.10), 0 0 80px rgba(200,255,0,0.06)',
+        boxShadow:
+          '0 42px 110px rgba(0,0,0,0.72), 0 12px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.11)',
       }}
     >
       {children}
@@ -317,13 +320,59 @@ export const AppWindow: React.FC<{ width: number; height: number; children: Reac
           inset: 0,
           borderRadius: radius,
           pointerEvents: 'none',
-          background: 'linear-gradient(180deg, rgba(255,255,255,0.10), transparent 12%)',
-          mixBlendMode: 'screen',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.07)',
         }}
       />
     </div>
   )
 }
+
+/** Subtle macOS menu bar along the top of the canvas to ground menu-bar popovers at true 1:1 scale. */
+export const MacMenuBar: React.FC = () => (
+  <div
+    style={{
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      height: 34,
+      background: 'rgba(14,16,13,0.78)',
+      borderBottom: '1px solid rgba(255,255,255,0.08)',
+      display: 'flex',
+      alignItems: 'center',
+      padding: '0 22px',
+      fontFamily: sans,
+      fontSize: 14,
+      color: 'rgba(244,244,245,0.72)',
+      zIndex: 10,
+    }}
+  >
+    <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
+      <span style={{ fontWeight: 600, color: c.text }}>Pubkeychain</span>
+      <span>Vault</span>
+      <span>Edit</span>
+      <span>View</span>
+      <span>Window</span>
+    </div>
+    <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 16, fontVariantNumeric: 'tabular-nums', color: 'rgba(244,244,245,0.68)' }}>
+      <div
+        style={{
+          width: 32,
+          height: 24,
+          borderRadius: 6,
+          background: 'rgba(200,255,0,0.14)',
+          border: '1px solid rgba(200,255,0,0.28)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Logo size={16} plate={false} />
+      </div>
+      <span>Thu 18:04</span>
+    </div>
+  </div>
+)
 
 /** Small mono label above a heading, with a lime tick. */
 export const Kicker: React.FC<{ children: React.ReactNode; at?: number }> = ({ children, at = 0 }) => {

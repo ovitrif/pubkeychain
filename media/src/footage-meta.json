@@ -1,0 +1,114 @@
+{
+  "01-ring": {
+    "width": 1360,
+    "height": 1600,
+    "cssWidth": 680,
+    "cssHeight": 800,
+    "duration": 18.27,
+    "marks": {
+      "welcome": 0.05,
+      "server": 2.75,
+      "ring": 5.63
+    }
+  },
+  "02-import": {
+    "width": 1360,
+    "height": 1600,
+    "cssWidth": 680,
+    "cssHeight": 800,
+    "duration": 20.93,
+    "marks": {
+      "server": 1.73,
+      "vault": 4.2,
+      "password": 6.57,
+      "done": 9.55
+    }
+  },
+  "03-icons": {
+    "width": 2560,
+    "height": 1640,
+    "cssWidth": 1280,
+    "cssHeight": 820,
+    "duration": 32.33,
+    "marks": {
+      "settings": 1.49,
+      "fetched": 9.89,
+      "all": 11.56
+    }
+  },
+  "04-keyboard": {
+    "width": 2560,
+    "height": 1640,
+    "cssWidth": 1280,
+    "cssHeight": 820,
+    "duration": 20.13,
+    "marks": {
+      "overview": 0.3,
+      "search": 2.47,
+      "copy": 4.85
+    }
+  },
+  "05-entry": {
+    "width": 2560,
+    "height": 1640,
+    "cssWidth": 1280,
+    "cssHeight": 820,
+    "duration": 23.43,
+    "marks": {
+      "search": 0.32,
+      "reveal": 1.77,
+      "totp": 3.5,
+      "agentAccess": 7
+    }
+  },
+  "06-new-entry": {
+    "width": 2560,
+    "height": 1640,
+    "cssWidth": 1280,
+    "cssHeight": 820,
+    "duration": 36.23,
+    "marks": {
+      "open": 0.2,
+      "drop": 2.53,
+      "filled": 3.35,
+      "generate": 4.62,
+      "icon": 10.38,
+      "save": 29.18
+    }
+  },
+  "07-agents": {
+    "width": 2560,
+    "height": 1640,
+    "cssWidth": 1280,
+    "cssHeight": 820,
+    "duration": 7.2,
+    "marks": {
+      "panel": 0.02,
+      "activity": 4.63
+    }
+  },
+  "08-mini": {
+    "width": 840,
+    "height": 1560,
+    "cssWidth": 420,
+    "cssHeight": 780,
+    "duration": 11.83,
+    "marks": {
+      "list": 0.08,
+      "open1": 2.63,
+      "open2": 7.82
+    }
+  },
+  "09-generator": {
+    "width": 760,
+    "height": 500,
+    "cssWidth": 380,
+    "cssHeight": 250,
+    "duration": 13.13,
+    "marks": {
+      "start": 0,
+      "slider": 3.49,
+      "copy": 6.34
+    }
+  }
+}

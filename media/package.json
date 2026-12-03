@@ -7,7 +7,8 @@
     "studio": "remotion studio",
     "launch": "remotion render Launch out/pubkeychain-launch.mp4",
     "walkthrough": "remotion render Walkthrough out/pubkeychain-walkthrough.mp4",
-    "hero": "remotion render Hero out/hero --sequence --image-format=png && node hero.mjs"
+    "hero": "remotion render Hero out/hero --sequence --image-format=png && node hero.mjs",
+    "social": "node social.mjs"
   },
   "dependencies": {
     "@remotion/cli": "4.0.534",
