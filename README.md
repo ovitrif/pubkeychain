@@ -12,6 +12,21 @@ A KeePass keychain for humans and agents, synced over [Pubky](https://pubky.org)
 ## Install
 
 ```sh
+curl -fsSL https://github.com/ovitrif/pubkeychain/releases/latest/download/install.sh | sh
+```
+
+Pin a release or choose the install directory:
+
+```sh
+curl -fsSL https://github.com/ovitrif/pubkeychain/releases/latest/download/install.sh | \
+  PKC_INSTALL_TAG=vX.Y.Z PKC_INSTALL_DIR="$HOME/.local/bin" sh
+```
+
+`install.sh` verifies checksums against `SHA256SUMS.txt`, installs or updates the `pkc` CLI and (on macOS) `Pubkeychain.app` in `/Applications`, and clears Gatekeeper quarantine — recommended on macOS, since release builds aren't Apple-notarized.
+
+Or build from source:
+
+```sh
 git clone https://github.com/ovitrif/pubkeychain && cd pubkeychain
 pnpm -C ui install && pnpm -C ui build    # the web UI that pkc web embeds
 cargo install --path . --locked
@@ -53,7 +68,7 @@ cp -R target/release/bundle/macos/Pubkeychain.app /Applications/
 docker build -f packaging/linux/Dockerfile -o target/linux .   # Linux: .deb, .AppImage, and pkc
 ```
 
-Tagging `v*` triggers `.github/workflows/release.yml` to build and publish macOS `.dmg`, Linux `.deb`/`.AppImage`, standalone `pkc` archives and `SHA256SUMS.txt` on GitHub Releases. Homebrew formula and cask templates live in `packaging/homebrew/`.
+Tagging `v*` triggers `.github/workflows/release.yml` to build and publish `install.sh`, macOS `.dmg`, Linux `.deb`/`.AppImage`, `pkc` archives (with `Pubkeychain.app` on macOS) and `SHA256SUMS.txt` on GitHub Releases. Homebrew formula and cask templates live in `packaging/homebrew/`.
 
 Builds are unsigned. On macOS, the first launch needs right-click → Open, or `xattr -dr com.apple.quarantine /Applications/Pubkeychain.app` for a copied build.
 

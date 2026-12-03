@@ -72,8 +72,12 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           cp target/release/bundle/dmg/Pubkeychain_${version}_*.dmg dist/
           stage=$(mktemp -d)
-          cp target/release/pkc LICENSE README.md "$stage/"
-          tar -C "$stage" -czf "dist/pkc-v${version}-aarch64-apple-darwin.tar.gz" pkc LICENSE README.md
+          dir="${stage}/pkc-v${version}-aarch64-apple-darwin"
+          mkdir -p "$dir"
+          cp target/release/pkc LICENSE README.md "$dir/"
+          cp -R target/release/bundle/macos/Pubkeychain.app "$dir/"
+          codesign --force --deep --sign - "$dir/Pubkeychain.app"
+          tar -C "$stage" -czf "dist/pkc-v${version}-aarch64-apple-darwin.tar.gz" "pkc-v${version}-aarch64-apple-darwin"
           rm -rf "$stage"
 
       - uses: actions/upload-artifact@v4
@@ -132,8 +136,10 @@ jobs:
           cp target/release/bundle/deb/*.deb dist/
           cp target/release/bundle/appimage/*.AppImage dist/
           stage=$(mktemp -d)
-          cp target/release/pkc LICENSE README.md "$stage/"
-          tar -C "$stage" -czf "dist/pkc-v${version}-x86_64-unknown-linux-gnu.tar.gz" pkc LICENSE README.md
+          dir="${stage}/pkc-v${version}-x86_64-unknown-linux-gnu"
+          mkdir -p "$dir"
+          cp target/release/pkc LICENSE README.md "$dir/"
+          tar -C "$stage" -czf "dist/pkc-v${version}-x86_64-unknown-linux-gnu.tar.gz" "pkc-v${version}-x86_64-unknown-linux-gnu"
           rm -rf "$stage"
 
       - uses: actions/upload-artifact@v4
@@ -149,14 +155,20 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA-256 checksums
-        working-directory: release-assets
-        run: sha256sum * > SHA256SUMS.txt
+      - name: Include install.sh and generate SHA-256 checksums
+        run: |
+          cp install.sh release-assets/install.sh
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v2
         with:
