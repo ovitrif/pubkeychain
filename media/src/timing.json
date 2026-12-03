@@ -2,7 +2,7 @@
   "fps": 30,
   "launch": {
     "hook": 192,
-    "brand": 150,
+    "brand": 120,
     "vault": 204,
     "sync": 222,
     "agents": 276,

@@ -1,6 +1,6 @@
 {
   "launch-hook": "Let your AI agents use your accounts without ever seeing the keys.",
-  "launch-brand": "Meet Pubkeychain. A KeePass vault for humans and agents.",
+  "launch-brand": "Pubkeychain. KeePass meets Pubky.",
   "launch-vault": "Every login, website icon, and live two-factor code in one keyboard-first app.",
   "launch-sync": "It's a standard KeePass file. Stay offline, or sync encrypted over Pubky with Pubky Ring.",
   "launch-agents": "Unlock once, and agents run commands, call APIs, or get codes through pkc or MCP. Every use is logged.",
@@ -31,5 +31,5 @@
   "walk-agents-1": "Every command and one-time code request lands in the live activity log.",
   "walk-gen-0": "Need a strong password fast? Open the generator from the menu bar without unlocking your vault.",
   "walk-gen-1": "Adjust length and symbols, then copy. The clipboard clears itself after thirty seconds.",
-  "walk-end": "Pubkeychain. Your vault, usable by agents, unreadable to them."
+  "walk-end": "Pubkeychain. KeePass meets Pubky."
 }

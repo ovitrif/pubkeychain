@@ -200,14 +200,15 @@ const BrandScene: React.FC = () => {
         </div>
       </div>
       <Words
-        text="A KeePass keychain for humans and agents."
-        size={36}
-        weight={400}
-        color={c.muted}
+        text="KeePass meets Pubky."
+        size={46}
+        weight={600}
+        color={c.text}
+        accent={{ Pubky: c.lime }}
         align="center"
-        at={20}
-        stagger={2}
-        tracking={-0.015}
+        at={18}
+        stagger={3}
+        tracking={-0.025}
       />
     </AbsoluteFill>
   )

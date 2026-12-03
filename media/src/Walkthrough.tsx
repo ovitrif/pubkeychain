@@ -443,7 +443,7 @@ const End: React.FC = () => {
           <Glint a={16} b={60}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words text="Your vault. Usable by agents, unreadable to them." size={38} weight={500} color={c.lime} align="center" at={14} stagger={2} tracking={-0.015} />
+      <Words text="KeePass meets Pubky." size={44} weight={600} color={c.text} accent={{ Pubky: c.lime }} align="center" at={14} stagger={3} tracking={-0.025} />
       <div style={{ fontFamily: mono, fontSize: 28, color: c.text, marginTop: 10, opacity: fade(f, 26, 40) }}>ovitrif.com/apps/pubkeychain</div>
       <div style={{ display: 'flex', gap: 34, fontFamily: sans, fontSize: 20, color: c.dim, opacity: fade(f, 36, 50) }}>
         <span>github.com/ovitrif/pubkeychain</span>
