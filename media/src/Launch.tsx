@@ -381,7 +381,7 @@ const AgentsScene: React.FC = () => {
         }}
       >
         <AppWindow width={w} height={h} radius={17}>
-          <Clip src="07-agents" from={0.05} rate={0.8} width={w} height={h} source={[1280, 820]} />
+          <Clip src="07-agents" from={0.05} rate={0.74} width={w} height={h} source={[1280, 820]} />
         </AppWindow>
       </div>
     </AbsoluteFill>

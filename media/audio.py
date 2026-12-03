@@ -25,8 +25,8 @@ HERE = Path(__file__).parent
 SRC = HERE / 'src'
 OUT = HERE / 'public/audio'
 SR = 48000
-VOICE = 'af_heart'
-SPEED = 1.06
+VOICE = 'am_michael'
+SPEED = 1.04
 
 # Kokoro reads brand names letter by letter or wrongly; these spellings say them right.
 SAY = {

@@ -18,20 +18,19 @@ export const easeInOut = Easing.bezier(0.65, 0, 0.35, 1)
 export const fade = (f: number, a: number, b: number, from = 0, to = 1) =>
   interpolate(f, [a, b], [from, to], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
 
-/** Dark stage with calm ambient lime glows and subtle grain (optional grid off by default). */
+/** Studio dark backdrop with broad top-horizon lighting and fine dither grain (no corner blobs or 8-bit banding). */
 export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ glow = 1, grid = 0 }) => {
   const f = useCurrentFrame()
-  const ax = 28 + Math.sin(f / 110) * 10
-  const ay = 18 + Math.cos(f / 130) * 7
-  const bx = 76 + Math.cos(f / 150) * 8
-  const by = 86 + Math.sin(f / 120) * 6
+  const driftX = 50 + Math.sin(f / 140) * 6
   return (
-    <AbsoluteFill style={{ background: c.bg, overflow: 'hidden' }}>
+    <AbsoluteFill style={{ background: '#090a09', overflow: 'hidden' }}>
       <AbsoluteFill
         style={{
           opacity: glow,
-          background: `radial-gradient(58% 52% at ${ax}% ${ay}%, rgba(200,255,0,0.09), transparent 72%),
-            radial-gradient(48% 48% at ${bx}% ${by}%, rgba(90,140,0,0.11), transparent 72%)`,
+          background: `
+            radial-gradient(125% 78% at ${driftX}% -12%, rgba(200,255,0,0.085) 0%, rgba(108,148,18,0.045) 42%, rgba(9,10,9,0) 78%),
+            linear-gradient(180deg, #10120e 0%, #0a0b09 48%, #070807 100%)
+          `,
         }}
       />
       {grid > 0 && (
@@ -53,13 +52,13 @@ export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ glow = 1,
           />
         </AbsoluteFill>
       )}
-      <AbsoluteFill style={{ background: 'radial-gradient(125% 95% at 50% 50%, transparent 55%, rgba(0,0,0,0.68))' }} />
-      <AbsoluteFill style={{ opacity: 0.045, mixBlendMode: 'overlay' }}>
+      <AbsoluteFill style={{ opacity: 0.055, mixBlendMode: 'overlay' }}>
         <svg width="100%" height="100%">
-          <filter id="grain">
-            <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed={f % 7} />
+          <filter id="dither-grain">
+            <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="3" stitchTiles="stitch" seed={f % 11} />
+            <feColorMatrix type="saturate" values="0" />
           </filter>
-          <rect width="100%" height="100%" filter="url(#grain)" />
+          <rect width="100%" height="100%" filter="url(#dither-grain)" />
         </svg>
       </AbsoluteFill>
     </AbsoluteFill>
