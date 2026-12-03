@@ -17,5 +17,21 @@ Config.setBrowserExecutable(process.env.REMOTION_CHROME ?? shell ?? null)
 Config.setVideoImageFormat('png')
 Config.setCodec('h264')
 Config.setPixelFormat('yuv420p')
+Config.setColorSpace('bt709')
 Config.setCrf(12)
+Config.setX264Preset('slow')
 Config.setConcurrency(8)
+
+// Bias x264 toward dark-region accuracy and emit web-ready faststart MP4s with zero banding.
+Config.overrideFfmpegCommand(({ type, args }) => {
+  if (type !== 'stitcher') return args
+  const outIdx = args.length - 1
+  return [
+    ...args.slice(0, outIdx),
+    '-x264-params',
+    'aq-mode=3:aq-strength=0.9:deblock=-1,-1',
+    '-movflags',
+    '+faststart',
+    args[outIdx],
+  ]
+})

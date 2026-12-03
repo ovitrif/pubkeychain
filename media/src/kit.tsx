@@ -18,21 +18,11 @@ export const easeInOut = Easing.bezier(0.65, 0, 0.35, 1)
 export const fade = (f: number, a: number, b: number, from = 0, to = 1) =>
   interpolate(f, [a, b], [from, to], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
 
-/** Studio dark backdrop with broad top-horizon lighting and fine dither grain (no corner blobs or 8-bit banding). */
-export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ glow = 1, grid = 0 }) => {
+/** Clean solid dark studio canvas — zero 8-bit radial banding, zero animated noise macroblocks. */
+export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ grid = 0 }) => {
   const f = useCurrentFrame()
-  const driftX = 50 + Math.sin(f / 140) * 6
   return (
     <AbsoluteFill style={{ background: '#090a09', overflow: 'hidden' }}>
-      <AbsoluteFill
-        style={{
-          opacity: glow,
-          background: `
-            radial-gradient(125% 78% at ${driftX}% -12%, rgba(200,255,0,0.085) 0%, rgba(108,148,18,0.045) 42%, rgba(9,10,9,0) 78%),
-            linear-gradient(180deg, #10120e 0%, #0a0b09 48%, #070807 100%)
-          `,
-        }}
-      />
       {grid > 0 && (
         <AbsoluteFill style={{ perspective: 900, opacity: 0.45 * grid }}>
           <div
@@ -52,15 +42,6 @@ export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ glow = 1,
           />
         </AbsoluteFill>
       )}
-      <AbsoluteFill style={{ opacity: 0.055, mixBlendMode: 'overlay' }}>
-        <svg width="100%" height="100%">
-          <filter id="dither-grain">
-            <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="3" stitchTiles="stitch" seed={f % 11} />
-            <feColorMatrix type="saturate" values="0" />
-          </filter>
-          <rect width="100%" height="100%" filter="url(#dither-grain)" />
-        </svg>
-      </AbsoluteFill>
     </AbsoluteFill>
   )
 }
@@ -78,7 +59,7 @@ export const Logo: React.FC<{ size: number; draw?: number; plate?: boolean; glow
       width={size}
       height={size}
       viewBox="0 0 64 64"
-      style={{ filter: glow ? `drop-shadow(0 0 ${glow}px rgba(200,255,0,0.55))` : undefined, overflow: 'visible' }}
+      style={{ overflow: 'visible' }}
     >
       {plate && <rect width="64" height="64" rx="14" fill="#141a0c" stroke="rgba(200,255,0,0.25)" strokeWidth="0.75" />}
       <circle
@@ -297,7 +278,7 @@ export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, he
   )
 }
 
-/** A frameless macOS desktop window: crisp hairline rim, calm layered shadow, no fake gloss. */
+/** A frameless macOS desktop window: crisp hairline rim, zero wide dark-on-dark shadow banding. */
 export const AppWindow: React.FC<{ width: number; height: number; children: React.ReactNode; radius: number }> = ({ width, height, children, radius }) => {
   return (
     <div
@@ -307,9 +288,8 @@ export const AppWindow: React.FC<{ width: number; height: number; children: Reac
         borderRadius: radius,
         overflow: 'hidden',
         position: 'relative',
-        background: '#0b0c0a',
-        boxShadow:
-          '0 42px 110px rgba(0,0,0,0.72), 0 12px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.11)',
+        background: '#111310',
+        boxShadow: '0 0 0 1px rgba(255,255,255,0.14)',
       }}
     >
       {children}
@@ -319,7 +299,7 @@ export const AppWindow: React.FC<{ width: number; height: number; children: Reac
           inset: 0,
           borderRadius: radius,
           pointerEvents: 'none',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.07)',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)',
         }}
       />
     </div>

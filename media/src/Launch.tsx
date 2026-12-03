@@ -10,11 +10,11 @@ const { hook: HOOK, brand: BRAND, vault: VAULT, sync: SYNC, agents: AGENTS, menu
 const AT = {
   hook: 0,
   brand: HOOK,
-  vault: HOOK + BRAND,
-  sync: HOOK + BRAND + VAULT,
-  agents: HOOK + BRAND + VAULT + SYNC,
-  menubar: HOOK + BRAND + VAULT + SYNC + AGENTS,
-  outro: HOOK + BRAND + VAULT + SYNC + AGENTS + MENUBAR,
+  sync: HOOK + BRAND,
+  agents: HOOK + BRAND + SYNC,
+  vault: HOOK + BRAND + SYNC + AGENTS,
+  menubar: HOOK + BRAND + SYNC + AGENTS + VAULT,
+  outro: HOOK + BRAND + SYNC + AGENTS + VAULT + MENUBAR,
 }
 
 export const LAUNCH_FRAMES = AT.outro + OUTRO
@@ -76,9 +76,8 @@ const HookScene: React.FC = () => {
           width: 1080,
           borderRadius: 16,
           overflow: 'hidden',
-          background: '#0d0f0c',
-          border: '1px solid rgba(255,255,255,0.11)',
-          boxShadow: '0 40px 100px rgba(0,0,0,0.72), 0 12px 32px rgba(0,0,0,0.45)',
+          background: '#111310',
+          border: '1px solid rgba(255,255,255,0.14)',
           opacity: Math.min(1, termIn * 1.4),
           transform: `translateY(${(1 - termIn) * 26}px) scale(${0.97 + termIn * 0.03})`,
         }}
@@ -158,7 +157,6 @@ const HookScene: React.FC = () => {
                 background: c.lime,
                 borderRadius: 5,
                 opacity: wipe < 1 ? 0.95 : fade(f, 150, 160, 0.95, 0),
-                boxShadow: '0 0 28px rgba(200,255,0,0.55)',
               }}
             />
           </div>
@@ -243,7 +241,7 @@ const StageHeader: React.FC<{ title: string; hints: React.ReactNode[] }> = ({ ti
   )
 }
 
-/** Scene 3: Full 1:1 native macOS window showing all website favicons, instant search, and keyboard copy. */
+/** Scene 5: Full 1:1 native macOS window showing the open KeePass vault with favicons, live 2FA, and search. */
 const VaultScene: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
@@ -254,16 +252,8 @@ const VaultScene: React.FC = () => {
   return (
     <AbsoluteFill style={{ opacity: 1 - out }}>
       <StageHeader
-        title="Fast, familiar, keyboard-first."
-        hints={[
-          'Search with /',
-          <span key="copy" style={{ display: 'inline-flex', gap: 8 }}>
-            <span>Copy</span>
-            <span>⌘C</span>
-            <span>⌘B</span>
-            <span>⌘T</span>
-          </span>,
-        ]}
+        title="One open vault across your devices."
+        hints={['Standard KDBX 4', 'Live 2FA codes', 'Website icons']}
       />
       <div
         style={{
@@ -282,13 +272,13 @@ const VaultScene: React.FC = () => {
   )
 }
 
-/** Scene 4: Standard KeePass file + offline or Pubky Ring sync, true proportional Setup window (0.9x). */
+/** Scene 3: Decentralized encrypted sync over Pubky + standard KeePass (.kdbx), true proportional Setup window (0.9x). */
 const SyncScene: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const enter = spring({ frame: f, fps, config: { damping: 24, mass: 0.9 } })
   const out = fade(f, SYNC - 12, SYNC)
-  const swap = fade(f, 96, 112)
+  const swap = fade(f, 132, 148)
   const w = 612
   const h = 720
   return (
@@ -306,7 +296,15 @@ const SyncScene: React.FC = () => {
           gap: 26,
         }}
       >
-        <Words text="Standard KeePass. Sync on your terms." size={58} weight={700} at={4} stagger={2} tracking={-0.035} />
+        <Words
+          text="Decentralized sync over Pubky."
+          size={58}
+          weight={700}
+          accent={{ Pubky: c.lime }}
+          at={4}
+          stagger={2}
+          tracking={-0.035}
+        />
         <div
           style={{
             fontFamily: sans,
@@ -317,7 +315,7 @@ const SyncScene: React.FC = () => {
             transform: `translateY(${(1 - fade(f, 14, 28)) * 10}px)`,
           }}
         >
-          Open the same .kdbx file in KeePassXC or Strongbox anytime. Stay strictly offline on this device, or sync encrypted to your Pubky homeserver with Pubky Ring.
+          Your vault stays a standard KeePass (.kdbx) file — encrypted end-to-end and synced across devices via Pubky, a decentralized web protocol. Your homeserver, or strictly offline.
         </div>
         <div
           style={{
@@ -332,8 +330,8 @@ const SyncScene: React.FC = () => {
             opacity: fade(f, 20, 34),
           }}
         >
-          <span style={{ color: swap < 0.5 ? c.lime : c.dim }}>Local KeePass import</span>
-          <span style={{ color: swap >= 0.5 ? c.lime : c.dim }}>Encrypted Pubky Ring sync</span>
+          <span style={{ color: swap < 0.5 ? c.lime : c.dim }}>Encrypted Pubky Ring sync</span>
+          <span style={{ color: swap >= 0.5 ? c.lime : c.dim }}>Standard KeePass file</span>
         </div>
       </div>
 
@@ -348,11 +346,11 @@ const SyncScene: React.FC = () => {
       >
         <AppWindow width={w} height={h} radius={(17 * w) / 680}>
           <div style={{ position: 'absolute', inset: 0, opacity: 1 - swap }}>
-            <Clip src="02-import" from={4.6} rate={1.75} width={w} height={h} source={[680, 800]} />
+            <Clip src="01-ring" from={4.8} rate={1.15} width={w} height={h} source={[680, 800]} />
           </div>
           <div style={{ position: 'absolute', inset: 0, opacity: swap }}>
-            <Sequence from={94} layout="none">
-              <Clip src="01-ring" from={6.2} rate={1.0} width={w} height={h} source={[680, 800]} />
+            <Sequence from={130} layout="none">
+              <Clip src="02-import" from={4.6} rate={1.75} width={w} height={h} source={[680, 800]} />
             </Sequence>
           </div>
         </AppWindow>
@@ -361,7 +359,7 @@ const SyncScene: React.FC = () => {
   )
 }
 
-/** Scene 5: Full 1:1 native macOS window showing Agents broker + live audit log entries landing. */
+/** Scene 4: Full 1:1 native macOS window showing Agents broker + live audit log entries landing. */
 const AgentsScene: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
@@ -371,7 +369,7 @@ const AgentsScene: React.FC = () => {
   const h = 820
   return (
     <AbsoluteFill style={{ opacity: 1 - out }}>
-      <StageHeader title="Brokered access for every agent." hints={['CLI and MCP', 'Per-entry policies', 'Live audit log']} />
+      <StageHeader title="Built for AI agents. Never read the keys." hints={['CLI and MCP', 'Per-entry policies', 'Live audit log']} />
       <div
         style={{
           position: 'absolute',
@@ -382,7 +380,7 @@ const AgentsScene: React.FC = () => {
         }}
       >
         <AppWindow width={w} height={h} radius={17}>
-          <Clip src="07-agents" from={0.05} rate={0.74} width={w} height={h} source={[1280, 820]} />
+          <Clip src="07-agents" from={0.05} rate={0.66} width={w} height={h} source={[1280, 820]} />
         </AppWindow>
       </div>
     </AbsoluteFill>
@@ -419,7 +417,7 @@ const MenuBarScene: React.FC = () => {
           gap: 26,
         }}
       >
-        <Words text="Always one shortcut away." size={56} weight={700} at={4} stagger={2} tracking={-0.035} />
+        <Words text="Always ready in your menu bar." size={56} weight={700} at={4} stagger={2} tracking={-0.035} />
         <div
           style={{
             fontFamily: sans,
@@ -430,7 +428,7 @@ const MenuBarScene: React.FC = () => {
             transform: `translateY(${(1 - fade(f, 14, 28)) * 10}px)`,
           }}
         >
-          Open mini mode from the menu bar to browse and copy from the keyboard, or generate a strong password without unlocking your vault.
+          Open mini mode from the menu bar to grab a login or 2FA code, or generate a strong password without unlocking your vault.
         </div>
       </div>
 
@@ -500,14 +498,15 @@ const OutroScene: React.FC = () => {
         </div>
       </div>
       <Words
-        text="Your vault. Usable by agents, unreadable to them."
-        size={38}
-        weight={500}
-        color={c.lime}
+        text="KeePass meets Pubky."
+        size={44}
+        weight={600}
+        color={c.text}
+        accent={{ Pubky: c.lime }}
         align="center"
         at={16}
-        stagger={2}
-        tracking={-0.015}
+        stagger={3}
+        tracking={-0.025}
       />
       <div
         style={{
@@ -546,9 +545,9 @@ const CUES: Cue[] = checkCues(
   [
     { id: 'launch-hook', at: AT.hook + 10 },
     { id: 'launch-brand', at: AT.brand + 10 },
-    { id: 'launch-vault', at: AT.vault + 12 },
-    { id: 'launch-sync', at: AT.sync + 12 },
+    { id: 'launch-sync', at: AT.sync + 10 },
     { id: 'launch-agents', at: AT.agents + 10 },
+    { id: 'launch-vault', at: AT.vault + 10 },
     { id: 'launch-menubar', at: AT.menubar + 12 },
     { id: 'launch-outro', at: AT.outro + 10 },
   ],
@@ -560,9 +559,9 @@ const HITS: Hit[] = [
   { name: 'whoosh', at: AT.hook + 130, volume: 0.28 },
   { name: 'tick', at: AT.hook + 142, volume: 0.35 },
   { name: 'shimmer', at: AT.brand + 10, volume: 0.32 },
-  { name: 'whoosh', at: AT.vault - 4, volume: 0.26 },
   { name: 'whoosh', at: AT.sync - 4, volume: 0.26 },
   { name: 'whoosh', at: AT.agents - 4, volume: 0.26 },
+  { name: 'whoosh', at: AT.vault - 4, volume: 0.26 },
   { name: 'whoosh', at: AT.menubar - 4, volume: 0.26 },
   { name: 'shimmer', at: AT.outro + 10, volume: 0.34 },
 ]
@@ -576,14 +575,14 @@ export const Launch: React.FC = () => (
     <Sequence from={AT.brand} durationInFrames={BRAND}>
       <BrandScene />
     </Sequence>
-    <Sequence from={AT.vault} durationInFrames={VAULT}>
-      <VaultScene />
-    </Sequence>
     <Sequence from={AT.sync} durationInFrames={SYNC}>
       <SyncScene />
     </Sequence>
     <Sequence from={AT.agents} durationInFrames={AGENTS}>
       <AgentsScene />
+    </Sequence>
+    <Sequence from={AT.vault} durationInFrames={VAULT}>
+      <VaultScene />
     </Sequence>
     <Sequence from={AT.menubar} durationInFrames={MENUBAR}>
       <MenuBarScene />
