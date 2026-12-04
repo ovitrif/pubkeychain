@@ -514,8 +514,11 @@ const Outro: React.FC = () => {
               <path d={QR_PATH} fill="#090a09" />
             </svg>
           </div>
-          <div style={{ fontFamily: mono, fontSize: 20, color: 'rgba(244,244,246,0.78)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-            Scan to download
+          <div style={{ fontFamily: mono, fontSize: 24, color: 'rgba(255,255,255,0.92)', letterSpacing: '0.01em' }}>
+            ovitrif.com/apps/pubkeychain
+          </div>
+          <div style={{ fontFamily: mono, fontSize: 16, color: 'rgba(255,255,255,0.62)', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: -6 }}>
+            Scan to open website
           </div>
         </div>
 
