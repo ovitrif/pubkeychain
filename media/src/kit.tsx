@@ -373,7 +373,7 @@ export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, he
   )
 }
 
-/** A frameless macOS desktop window: crisp hairline rim, zero wide dark-on-dark shadow banding. */
+/** A frameless macOS desktop window with a crisp diagonal two-way glint rim. */
 export const AppWindow: React.FC<{ width: number; height: number; children: React.ReactNode; radius: number }> = ({ width, height, children, radius }) => {
   return (
     <div
@@ -383,8 +383,8 @@ export const AppWindow: React.FC<{ width: number; height: number; children: Reac
         borderRadius: radius,
         overflow: 'hidden',
         position: 'relative',
-        background: '#111310',
-        boxShadow: '0 0 0 1px rgba(255,255,255,0.14)',
+        background: '#0b0f0e',
+        boxShadow: '0 0 0 1px rgba(255,255,255,0.12)',
       }}
     >
       {children}
@@ -393,8 +393,12 @@ export const AppWindow: React.FC<{ width: number; height: number; children: Reac
           position: 'absolute',
           inset: 0,
           borderRadius: radius,
+          padding: 1.5,
           pointerEvents: 'none',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)',
+          background: 'linear-gradient(135deg, rgba(0,255,170,0.45) 0%, rgba(255,255,255,0.12) 16%, transparent 34%, transparent 68%, rgba(200,255,0,0.32) 100%)',
+          WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
+          WebkitMaskComposite: 'xor',
+          mask: 'linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)',
         }}
       />
     </div>

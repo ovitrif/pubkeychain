@@ -4,11 +4,11 @@
     "height": 1600,
     "cssWidth": 680,
     "cssHeight": 800,
-    "duration": 18.17,
+    "duration": 16.87,
     "marks": {
-      "welcome": 0,
-      "server": 2.73,
-      "ring": 5.62
+      "welcome": 0.04,
+      "server": 2.45,
+      "ring": 5.04
     }
   },
   "02-import": {
@@ -16,12 +16,12 @@
     "height": 1600,
     "cssWidth": 680,
     "cssHeight": 800,
-    "duration": 21.23,
+    "duration": 16.47,
     "marks": {
-      "server": 1.73,
-      "vault": 4.2,
-      "password": 6.6,
-      "done": 9.86
+      "server": 1.44,
+      "vault": 3.34,
+      "password": 5.18,
+      "done": 7.71
     }
   },
   "03-icons": {
@@ -29,11 +29,11 @@
     "height": 1640,
     "cssWidth": 1280,
     "cssHeight": 820,
-    "duration": 33.4,
+    "duration": 31.8,
     "marks": {
-      "settings": 1.51,
-      "fetched": 10.42,
-      "all": 12.09
+      "settings": 1.42,
+      "fetched": 10.24,
+      "all": 11.82
     }
   },
   "04-keyboard": {
@@ -43,7 +43,7 @@
     "cssHeight": 820,
     "duration": 20.17,
     "marks": {
-      "overview": 0.3,
+      "overview": 0.32,
       "search": 2.47,
       "copy": 4.87
     }
@@ -53,12 +53,12 @@
     "height": 1640,
     "cssWidth": 1280,
     "cssHeight": 820,
-    "duration": 23.53,
+    "duration": 23,
     "marks": {
       "search": 0.3,
-      "reveal": 1.77,
-      "totp": 3.52,
-      "agentAccess": 7.03
+      "reveal": 1.75,
+      "totp": 3.43,
+      "agentAccess": 6.9
     }
   },
   "06-new-entry": {
@@ -66,14 +66,14 @@
     "height": 1640,
     "cssWidth": 1280,
     "cssHeight": 820,
-    "duration": 35.77,
+    "duration": 23.57,
     "marks": {
-      "open": 0.2,
-      "drop": 2.74,
-      "filled": 3.55,
-      "generate": 4.87,
-      "icon": 10.52,
-      "save": 28.6
+      "open": 0.22,
+      "drop": 1.67,
+      "filled": 2.45,
+      "generate": 3.75,
+      "icon": 7.34,
+      "save": 17.04
     }
   },
   "07-agents": {
@@ -81,10 +81,10 @@
     "height": 1640,
     "cssWidth": 1280,
     "cssHeight": 820,
-    "duration": 6.97,
+    "duration": 6.63,
     "marks": {
-      "panel": 0,
-      "activity": 4.62
+      "panel": 0.02,
+      "activity": 4.65
     }
   },
   "08-mini": {
@@ -95,8 +95,8 @@
     "duration": 11.8,
     "marks": {
       "list": 0.1,
-      "open1": 2.63,
-      "open2": 7.83
+      "open1": 2.67,
+      "open2": 7.85
     }
   },
   "09-generator": {
@@ -104,11 +104,11 @@
     "height": 500,
     "cssWidth": 380,
     "cssHeight": 250,
-    "duration": 13.13,
+    "duration": 10.27,
     "marks": {
       "start": 0,
-      "slider": 3.51,
-      "copy": 6.33
+      "slider": 2.71,
+      "copy": 4.89
     }
   }
 }

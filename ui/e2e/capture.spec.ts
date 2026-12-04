@@ -31,7 +31,7 @@ const OVERLAY = `
 (() => {
   const css = document.createElement('style');
   css.textContent = \`
-    #pkc-cursor{position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;transform:translate(-3px,-2px);transition:opacity .2s;filter:drop-shadow(0 2px 4px rgba(0,0,0,.55))}
+    #pkc-cursor{position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;will-change:transform;transform:translate3d(-100px,-100px,0);transition:opacity .2s;filter:drop-shadow(0 2px 4px rgba(0,0,0,.55))}
     .pkc-ripple{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:1.5px solid #00ffaa;z-index:2147483646;pointer-events:none;animation:pkc-r .5s ease-out forwards}
     @keyframes pkc-r{from{transform:scale(.3);opacity:.85}to{transform:scale(1.45);opacity:0}}
     #pkc-keys{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);opacity:0;z-index:2147483647;pointer-events:none;
@@ -46,7 +46,7 @@ const OVERLAY = `
   keys.id = 'pkc-keys';
   const mount = () => { document.head.append(css); document.body.append(cur, keys); };
   if (document.body) mount(); else addEventListener('DOMContentLoaded', mount);
-  addEventListener('mousemove', (e) => { cur.style.left = e.clientX + 'px'; cur.style.top = e.clientY + 'px'; }, true);
+  addEventListener('mousemove', (e) => { cur.style.transform = 'translate3d(' + (e.clientX - 3) + 'px,' + (e.clientY - 2) + 'px,0)'; }, true);
   addEventListener('mousedown', (e) => {
     const r = document.createElement('div'); r.className = 'pkc-ripple';
     r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px';
@@ -63,6 +63,7 @@ type ClipMeta = { width: number; height: number; cssWidth: number; cssHeight: nu
 class Recorder {
   private cdp?: CDPSession
   private frames: { t: number; file: string }[] = []
+  private pendingWrites: Promise<void>[] = []
   private marks: { name: string; t: number }[] = []
   private dir = ''
   private cssSize = { width: 0, height: 0 }
@@ -74,17 +75,21 @@ class Recorder {
     fs.rmSync(this.dir, { recursive: true, force: true })
     fs.mkdirSync(this.dir, { recursive: true })
     this.frames = []
+    this.pendingWrites = []
     this.marks = []
     const vp = this.page.viewportSize() ?? MAIN
     this.cssSize = { width: vp.width, height: vp.height }
     this.cdp = await this.page.context().newCDPSession(this.page)
-    this.cdp.on('Page.screencastFrame', async (f) => {
-      const file = path.join(this.dir, `${String(this.frames.length).padStart(5, '0')}.png`)
-      fs.writeFileSync(file, Buffer.from(f.data, 'base64'))
+    this.cdp.on('Page.screencastFrame', (f) => {
+      // Ack IMMEDIATELY so Chromium never stalls the next compositor frame!
+      void this.cdp?.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {})
+      const idx = this.frames.length
+      const file = path.join(this.dir, `${String(idx).padStart(5, '0')}.jpg`)
       this.frames.push({ t: f.metadata.timestamp ?? Date.now() / 1000, file })
-      await this.cdp?.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {})
+      this.pendingWrites.push(fs.promises.writeFile(file, Buffer.from(f.data, 'base64')))
     })
-    await this.cdp.send('Page.startScreencast', { format: 'png', maxWidth: 2880, maxHeight: 1800, everyNthFrame: 1 })
+    // High-quality JPEG (q=96) encodes ~20x faster than 4.2MP PNG so cursor motion stays silky 30fps!
+    await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 96, maxWidth: 2880, maxHeight: 1800, everyNthFrame: 1 })
     await this.page.waitForTimeout(350)
   }
 
@@ -98,6 +103,7 @@ class Recorder {
     await this.page.waitForTimeout(550)
     await this.cdp?.send('Page.stopScreencast')
     await this.cdp?.detach()
+    await Promise.all(this.pendingWrites)
     const t0 = this.frames[0]?.t ?? 0
     const durs: number[] = []
     const list = this.frames
@@ -137,17 +143,54 @@ class Recorder {
   }
 }
 
-async function moveTo(page: Page, target: Locator, steps = 28) {
+const cursorPos = new WeakMap<Page, { x: number; y: number }>()
+
+/** Smooth 30fps cubic-eased cursor glide so mouse motion never teleports or lags between frames. */
+async function glideTo(page: Page, tx: number, ty: number, durationMs = 340) {
+  const from = cursorPos.get(page) ?? { x: tx, y: ty }
+  const dist = Math.hypot(tx - from.x, ty - from.y)
+  if (dist < 2) {
+    await page.mouse.move(tx, ty)
+    cursorPos.set(page, { x: tx, y: ty })
+    return
+  }
+  const ms = Math.max(180, Math.min(480, Math.round(durationMs * Math.min(1.3, Math.max(0.65, dist / 320)))))
+  const steps = Math.max(8, Math.round(ms / 24))
+  const start = Date.now()
+  for (let i = 1; i <= steps; i++) {
+    const u = i / steps
+    const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2
+    const x = from.x + (tx - from.x) * e
+    const y = from.y + (ty - from.y) * e
+    await page.mouse.move(x, y)
+    const targetTime = start + (ms * i) / steps
+    const wait = targetTime - Date.now()
+    if (wait > 2) await page.waitForTimeout(wait)
+  }
+  cursorPos.set(page, { x: tx, y: ty })
+}
+
+async function setCursor(page: Page, x: number, y: number) {
+  await page.mouse.move(x, y)
+  cursorPos.set(page, { x, y })
+}
+
+async function moveTo(page: Page, target: Locator) {
   await target.scrollIntoViewIfNeeded()
   const box = await target.boundingBox()
   if (!box) throw new Error('target has no box')
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps })
+  await glideTo(page, box.x + box.width / 2, box.y + box.height / 2)
 }
 
 async function click(page: Page, target: Locator, pause = 350) {
   await moveTo(page, target)
-  await page.waitForTimeout(120)
-  await target.click()
+  await page.waitForTimeout(90)
+  const pos = cursorPos.get(page)
+  if (pos) {
+    await page.mouse.click(pos.x, pos.y)
+  } else {
+    await target.click()
+  }
   await page.waitForTimeout(pause)
 }
 
@@ -171,7 +214,7 @@ test('capture footage', async ({ page, pkc }) => {
   const url = new URL(pkc.url)
   url.searchParams.set('chrome', 'desktop')
   await page.goto(url.href)
-  await page.mouse.move(340, 520)
+  await setCursor(page, 340, 520)
 
   // 1. Setup offers Pubky Ring first, its QR already open.
   await rec.start('01-ring')
@@ -190,7 +233,7 @@ test('capture footage', async ({ page, pkc }) => {
 
   // 2. Bring an existing KeePass vault (offline-only skips Pubky identity).
   await page.reload()
-  await page.mouse.move(340, 520)
+  await setCursor(page, 340, 520)
   await rec.start('02-import')
   await hold(page, 400)
   await click(page, page.getByRole('button', { name: 'Get started' }))
@@ -245,7 +288,7 @@ test('capture footage', async ({ page, pkc }) => {
   await click(page, page.getByTestId('nav-all'), 300)
   await page.getByTestId('entry-list').evaluate((el) => (el.scrollTop = 0))
   await click(page, page.getByRole('option', { name: /GitHub/ }), 300)
-  await page.mouse.move(1180, 780)
+  await setCursor(page, 1180, 780)
   await rec.start('04-keyboard')
   rec.mark('overview')
   await hold(page, 1800)
@@ -388,7 +431,7 @@ test('capture footage', async ({ page, pkc }) => {
   await gen.goto(genUrl.href)
   await gen.waitForLoadState('load')
   await expect(gen.getByText('Generate password')).toBeVisible()
-  await gen.mouse.move(300, 200)
+  await setCursor(gen, 300, 200)
   const grec = new Recorder(gen)
   await grec.start('09-generator')
   grec.mark('start')
@@ -400,7 +443,7 @@ test('capture footage', async ({ page, pkc }) => {
   await moveTo(gen, slider)
   const box = (await slider.boundingBox())!
   await gen.mouse.down()
-  await gen.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 26 })
+  await glideTo(gen, box.x + box.width / 2 + 80, box.y + box.height / 2, 420)
   await gen.mouse.up()
   await hold(gen, 650)
   await click(gen, gen.getByRole('switch'), 850)

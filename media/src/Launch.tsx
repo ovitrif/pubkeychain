@@ -139,9 +139,9 @@ const Never: React.FC = () => {
 }
 
 const FLASHES: { src: string; from: number; size?: [number, number] }[] = [
-  { src: '01-ring', from: 10.0, size: [680, 800] },
+  { src: '01-ring', from: 6.2, size: [680, 800] },
   { src: '07-agents', from: 4.8 },
-  { src: '05-entry', from: 4.0 },
+  { src: '05-entry', from: 3.6 },
 ]
 
 /** Scene 4: 3 rapid percussion-synced full-window app flashes (1.0x uncropped, zero sliced edges). */
@@ -261,8 +261,8 @@ const BEATS: Beat[] = [
     accent: { Pubky: c.lime },
     body: 'Encrypted end-to-end on your Pubky homeserver, signed in with Pubky Ring. No cloud lock-in.',
     src: '01-ring',
-    from: 6.0,
-    rate: 1.25,
+    from: 4.4,
+    rate: 1.15,
     size: [680, 800],
   },
   {
@@ -274,7 +274,7 @@ const BEATS: Beat[] = [
     body: 'CLI and MCP inject secrets inside the daemon, redact output, and write every call to the activity log.',
     src: '07-agents',
     from: 0.05,
-    rate: 1.15,
+    rate: 1.1,
   },
   {
     id: '03',
@@ -284,8 +284,8 @@ const BEATS: Beat[] = [
     accent: { KeePass: c.lime },
     body: 'Standard KDBX 4 encrypted with Argon2id. Open the same file in any KeePass client, or stay offline anytime.',
     src: '02-import',
-    from: 6.8,
-    rate: 1.4,
+    from: 3.2,
+    rate: 1.2,
     size: [680, 800],
   },
   {
@@ -296,8 +296,8 @@ const BEATS: Beat[] = [
     accent: { '2FA': c.lime },
     body: 'Scan your screen to automatically grab 2FA codes. Website icons travel inside your encrypted vault.',
     src: '06-new-entry',
-    from: 1.2,
-    rate: 1.35,
+    from: 0.8,
+    rate: 1.25,
   },
 ]
 

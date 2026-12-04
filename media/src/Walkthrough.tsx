@@ -1,5 +1,5 @@
 import React from 'react'
-import { AbsoluteFill, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion'
+import { AbsoluteFill, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion'
 import { AppWindow, Backdrop, Clip, Glint, Logo, MacMenuBar, Words, fade } from './kit'
 import { type Cue, type Hit, Music, Sfx, Voice, checkCues, voFrames } from './sound'
 import { FPS, c, mono, sans } from './theme'
@@ -27,25 +27,25 @@ const CHAPTERS: Chapter[] = [
       {
         src: '01-ring',
         from: 0,
-        to: 13.0,
-        rate: 1.5,
+        to: 11.2,
+        rate: 1.4,
         size: [680, 800],
         caps: [
-          [0.1, 'Welcome to Pubkeychain', 'A KeePass vault your agents can use, without ever reading it.', 'walk-ring-0'],
-          [2.4, 'Choose where your vault syncs', 'Your Pubky homeserver, or strictly this device.', 'walk-ring-1'],
-          [6.4, 'Sign in with Pubky Ring', 'Scan the QR code so this machine never holds your identity key.', 'walk-ring-2'],
+          [0.05, 'Welcome to Pubkeychain', 'A KeePass vault your agents can use, without ever reading it.', 'walk-ring-0'],
+          [2.2, 'Choose where your vault syncs', 'Your Pubky homeserver, or strictly this device.', 'walk-ring-1'],
+          [4.9, 'Sign in with Pubky Ring', 'Scan the QR code so this machine never holds your identity key.', 'walk-ring-2'],
         ],
       },
       {
         src: '02-import',
-        from: 3.2,
-        to: 14.2,
-        rate: 1.5,
+        from: 1.3,
+        to: 10.6,
+        rate: 1.35,
         size: [680, 800],
         caps: [
-          [3.4, 'Or stay strictly offline', 'This device only skips Pubky setup altogether.', 'walk-import-0'],
-          [5.6, 'Import an existing KeePass file', 'Standard .kdbx format, compatible with KeePassXC and Strongbox.', 'walk-import-1'],
-          [9.4, 'Unlock with your master password', 'Your entries and icons come straight in.', 'walk-import-2'],
+          [1.4, 'Or stay strictly offline', 'This device only skips Pubky setup altogether.', 'walk-import-0'],
+          [3.3, 'Import an existing KeePass file', 'Standard .kdbx format, compatible with KeePassXC and Strongbox.', 'walk-import-1'],
+          [5.2, 'Unlock with your master password', 'Your entries and icons come straight in.', 'walk-import-2'],
         ],
       },
     ],
@@ -55,21 +55,21 @@ const CHAPTERS: Chapter[] = [
     shots: [
       {
         src: '03-icons',
-        from: 17.5,
-        to: 27.0,
-        rate: 1.35,
-        caps: [[17.8, 'Website icons for every entry', 'Fetched in one click and stored inside your encrypted vault.', 'walk-icons-0']],
+        from: 9.2,
+        to: 19.5,
+        rate: 1.3,
+        caps: [[9.4, 'Website icons for every entry', 'Fetched in one click and stored inside your encrypted vault.', 'walk-icons-0']],
       },
       {
         src: '05-entry',
         from: 0.2,
-        to: 16.5,
-        rate: 1.45,
+        to: 11.4,
+        rate: 1.25,
         caps: [
-          [0.4, 'Jump to any account with ⌘F', 'Filter across titles, usernames, and groups instantly.', 'walk-entry-0'],
-          [3.6, 'Passwords stay hidden until you ask', 'Reveal only the field you need.', 'walk-entry-1'],
-          [6.8, 'Live two-factor codes', 'Countdown ring ticks in real time and rolls over automatically.', 'walk-entry-2'],
-          [11.6, 'Per-entry agent policies', 'See allowed commands, hosts, and ready-to-copy CLI commands.', 'walk-entry-3'],
+          [0.3, 'Jump to any account with ⌘F', 'Filter across titles, usernames, and groups instantly.', 'walk-entry-0'],
+          [1.75, 'Passwords stay hidden until you ask', 'Reveal only the field you need.', 'walk-entry-1'],
+          [3.4, 'Live two-factor codes', 'Countdown ring ticks in real time and rolls over automatically.', 'walk-entry-2'],
+          [6.8, 'Per-entry agent policies', 'See allowed commands, hosts, and ready-to-copy CLI commands.', 'walk-entry-3'],
         ],
       },
     ],
@@ -79,13 +79,13 @@ const CHAPTERS: Chapter[] = [
     shots: [
       {
         src: '04-keyboard',
-        from: 0.4,
-        to: 16.0,
-        rate: 1.45,
+        from: 0.3,
+        to: 11.2,
+        rate: 1.25,
         caps: [
-          [0.6, 'Press / to search', 'Filter the entire vault without leaving the keyboard.', 'walk-keys-0'],
-          [4.2, 'Arrow keys to move', 'Step through results in real time.', 'walk-keys-1'],
-          [7.4, '⌘C   ⌘B   ⌘T', 'Copy password, username, or 2FA code with 30 s auto-clear.', 'walk-keys-2'],
+          [0.4, 'Press / to search', 'Filter the entire vault without leaving the keyboard.', 'walk-keys-0'],
+          [2.4, 'Arrow keys to move', 'Step through results in real time.', 'walk-keys-1'],
+          [4.8, '⌘C   ⌘B   ⌘T', 'Copy password, username, or 2FA code with 30 s auto-clear.', 'walk-keys-2'],
         ],
       },
       {
@@ -105,13 +105,13 @@ const CHAPTERS: Chapter[] = [
       {
         src: '06-new-entry',
         from: 0.2,
-        to: 33.0,
-        rate: 1.85,
+        to: 22.8,
+        rate: 1.65,
         caps: [
-          [0.4, 'Drop an uncropped QR screenshot', 'Drag or paste straight onto the one-time code field.', 'walk-new-0'],
-          [4.2, 'Auto-filled in one step', 'Title, username, and 2FA secret populate automatically.', 'walk-new-1'],
-          [8.0, 'Generate a strong password', 'Pick length and symbols right inside the editor.', 'walk-new-2'],
-          [14.0, 'Pick and tint an icon, then save', 'Search the gallery or fetch the website icon automatically.', 'walk-new-3'],
+          [0.3, 'Drop an uncropped QR screenshot', 'Drag or paste straight onto the one-time code field.', 'walk-new-0'],
+          [2.4, 'Auto-filled in one step', 'Title, username, and 2FA secret populate automatically.', 'walk-new-1'],
+          [3.8, 'Generate a strong password', 'Pick length and symbols right inside the editor.', 'walk-new-2'],
+          [7.3, 'Pick and tint an icon, then save', 'Search the gallery or fetch the website icon automatically.', 'walk-new-3'],
         ],
       },
     ],
@@ -122,11 +122,11 @@ const CHAPTERS: Chapter[] = [
       {
         src: '07-agents',
         from: 0.05,
-        to: 7.1,
+        to: 6.5,
         rate: 0.85,
         caps: [
           [0.2, 'Brokered access via CLI or MCP', 'Agents run commands and API calls without ever reading raw secrets.', 'walk-agents-0'],
-          [3.8, 'Every request lands in Activity', 'Inspect every command and one-time code your agents used.', 'walk-agents-1'],
+          [4.4, 'Every request lands in Activity', 'Inspect every command and one-time code your agents used.', 'walk-agents-1'],
         ],
       },
     ],
@@ -136,14 +136,14 @@ const CHAPTERS: Chapter[] = [
     shots: [
       {
         src: '09-generator',
-        from: 0.1,
-        to: 12.8,
-        rate: 1.3,
+        from: 0.05,
+        to: 10.1,
+        rate: 1.2,
         size: [380, 250],
         menuBar: true,
         caps: [
-          [0.3, 'Password generator in the menu bar', 'Open straight from the tray without unlocking your vault.', 'walk-gen-0'],
-          [5.0, 'Length, symbols, and auto-clear copy', 'Copied passwords clear from your clipboard after 30 seconds.', 'walk-gen-1'],
+          [0.15, 'Password generator in the menu bar', 'Open straight from the tray without unlocking your vault.', 'walk-gen-0'],
+          [2.7, 'Length, symbols, and auto-clear copy', 'Copied passwords clear from your clipboard after 30 seconds.', 'walk-gen-1'],
         ],
       },
     ],
@@ -382,7 +382,7 @@ const Chrome: React.FC = () => {
             color: c.text,
           }}
         >
-          <Logo size={26} plate={false} />
+          <Logo size={28} plate={true} />
           <span>Pubkeychain</span>
           <span style={{ color: c.dim, fontWeight: 400 }}>/</span>
           <span style={{ color: c.muted, fontWeight: 500 }}>{cur?.ch.title}</span>
@@ -395,7 +395,7 @@ const Chrome: React.FC = () => {
           return (
             <div key={t.i} style={{ flex: t.end - t.start, display: 'flex', flexDirection: 'column', gap: 7 }}>
               <div style={{ fontFamily: sans, fontSize: 15, fontWeight: on ? 600 : 400, color: on ? c.lime : c.dim }}>{t.ch.title}</div>
-              <div style={{ height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+              <div style={{ height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.09)', overflow: 'hidden' }}>
                 <div style={{ width: `${p * 100}%`, height: '100%', background: c.lime }} />
               </div>
             </div>
@@ -421,12 +421,12 @@ const Intro: React.FC = () => {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 32 }}>
-        <Logo size={112} draw={interpolate(f, [0, 28], [0, 1], { extrapolateRight: 'clamp' })} glow={22} />
+        <Logo size={118} draw={interpolate(f, [0, 28], [0, 1], { extrapolateRight: 'clamp' })} />
         <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 112, letterSpacing: '-0.045em', lineHeight: 1, opacity: fade(f, 6, 18) }}>
           <Glint a={16} b={60}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words text="A complete walkthrough" size={34} weight={400} color={c.muted} align="center" at={18} stagger={2} tracking={-0.015} />
+      <Words text="A complete walkthrough" size={34} weight={500} color={c.muted} align="center" at={18} stagger={2} tracking={-0.015} />
     </AbsoluteFill>
   )
 }
@@ -438,14 +438,14 @@ const End: React.FC = () => {
   return (
     <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 30 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 30, opacity: s, transform: `translateY(${(1 - s) * 16}px)` }}>
-        <Logo size={108} glow={24} draw={interpolate(f, [0, 28], [0, 1], { extrapolateRight: 'clamp' })} />
+        <Logo size={114} draw={interpolate(f, [0, 28], [0, 1], { extrapolateRight: 'clamp' })} />
         <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 108, letterSpacing: '-0.045em', lineHeight: 1 }}>
           <Glint a={16} b={60}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words text="KeePass meets Pubky." size={44} weight={600} color={c.text} accent={{ Pubky: c.lime }} align="center" at={14} stagger={3} tracking={-0.025} />
+      <Words text="KeePass meets Pubky." size={44} weight={600} color={c.text} accent={{ Pubky: c.pubky }} align="center" at={14} stagger={3} tracking={-0.025} />
       <div style={{ fontFamily: mono, fontSize: 28, color: c.text, marginTop: 10, opacity: fade(f, 26, 40) }}>ovitrif.com/apps/pubkeychain</div>
-      <div style={{ display: 'flex', gap: 34, fontFamily: sans, fontSize: 20, color: c.dim, opacity: fade(f, 36, 50) }}>
+      <div style={{ display: 'flex', gap: 34, fontFamily: mono, fontSize: 19, color: c.dim, letterSpacing: '0.06em', textTransform: 'uppercase', opacity: fade(f, 36, 50) }}>
         <span>github.com/ovitrif/pubkeychain</span>
         <span>macOS</span>
         <span>Linux</span>
@@ -456,9 +456,36 @@ const End: React.FC = () => {
   )
 }
 
+/** Smooth crossfading Two-Way B3 Obsidian Prism Lattice backdrops matching the launch video & website. */
+const WalkBackdrops: React.FC = () => {
+  const f = useCurrentFrame()
+  const stages: { src: string; from: number }[] = [
+    { src: 'bg-intro.png', from: 0 },
+    ...timeline.map((t, idx) => ({ src: idx % 2 === 0 ? 'bg-right.png' : 'bg-left.png', from: t.start })),
+    { src: 'outro-bg.png', from: WALK_FRAMES - OUTRO },
+  ]
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
+      {stages.map((st, idx) => {
+        const nextFrom = stages[idx + 1]?.from ?? WALK_FRAMES + 100
+        if (f < st.from - 2 || f > nextFrom + 16) return null
+        const opacity = idx === 0 ? 1 : fade(f, st.from, st.from + 14)
+        return (
+          <Img
+            key={`${st.src}-${st.from}`}
+            src={staticFile(st.src)}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity }}
+          />
+        )
+      })}
+    </AbsoluteFill>
+  )
+}
+
 export const Walkthrough: React.FC = () => (
   <AbsoluteFill style={{ background: c.bg }}>
-    <Backdrop glow={0.85} grid={0} />
+    <Backdrop />
+    <WalkBackdrops />
     <Sequence durationInFrames={INTRO}>
       <Intro />
     </Sequence>
