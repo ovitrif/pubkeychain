@@ -2,7 +2,7 @@
 
 <p align="center"><img src="assets/hero.webp" alt="Pubkeychain in mini mode: the entry list, an entry with its live one-time code, and the Agents page" width="412"></p>
 
-A KeePass keychain for humans and agents, synced over [Pubky](https://pubky.org). More at [ovitrif.com/apps/pubkeychain](https://ovitrif.com/apps/pubkeychain/).
+An open-source password manager for humans and AI agents, synced over [Pubky](https://pubky.org) or kept strictly offline. More at [ovitrif.com/apps/pubkeychain](https://ovitrif.com/apps/pubkeychain/).
 
 - **KeePass native.** The vault is a plain KDBX 4 file (Argon2id). Open it in KeePassXC, KeeWeb or Strongbox, or import an existing `.kdbx` (KDBX 3.1 and 4, password and/or keyfile).
 - **Synced over Pubky.** The encrypted vault lives under your identity's private `/priv` space on a homeserver (`production` by default). Every change syncs, and an unlocked vault also syncs once a minute, so edits made offline go out once you're back online. Devices merge edits per entry: the newest edit wins and the other goes into the entry's history, where the app shows what each edit changed and restores any version.

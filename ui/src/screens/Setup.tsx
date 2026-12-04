@@ -170,10 +170,10 @@ export function Setup({ onStart, onFinish }: { onStart: () => void; onFinish: ()
           {step === 'welcome' && (
             <>
               <div className="space-y-3">
-                <h1 className="text-2xl font-semibold tracking-tight">A keychain your agents can use, but never read</h1>
+                <h1 className="text-2xl font-semibold tracking-tight">A password manager your agents can use, but never read</h1>
                 <p className="text-muted-foreground leading-relaxed">
-                  Keep your passwords in an encrypted KeePass vault on your device, with optional Pubky sync. Manage
-                  them here while your AI agents use secrets without ever seeing them.
+                  Keep all your logins, API keys, and two-factor codes in one encrypted vault on your device, with
+                  optional Pubky sync. Manage them here while your AI agents use secrets without ever seeing them.
                 </p>
               </div>
               <ul className="text-muted-foreground grid gap-2 text-sm">
