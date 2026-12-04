@@ -32,15 +32,10 @@ SPEED = 1.06
 SAY = {
     r'\bPubkeychain\b': 'Pub key chain',
     r'\bPubky\b': 'Pub key',
-    r'\bKeePassXC\b': 'Key Pass X C',
-    r'\bKeePass\b': 'Key Pass',
     r'\bpkc\b': 'P K C',
     r'\bMCP\b': 'M C P',
     r'\bQR\b': 'Q R',
-    r'\bAPIs\b': 'A P eyes',
-    r'\bAPI\b': 'A P eye',
-    r'\bCLI\b': 'C L eye',
-    r'\b2FA\b': 'two factor',
+    r'\b2FA\b': 'two-factor',
 }
 
 
@@ -278,8 +273,9 @@ def launch_music() -> np.ndarray:
     feat = punch + L['punch'] / fps
     outro = feat + L['beats'] * L['beat'] / fps
     end = outro + L['outro'] / fps
-    beat = L['beat'] / fps / 8  # two bars of 4/4 per feature
+    beat = 0.4  # 150 BPM (48 frames per 4/4 bar at 30 fps)
     bar = beat * 4
+    beat_bars = max(1, int(round(L['beat'] / fps / bar)))
 
     pads = np.zeros((secs(end + 4), 2))
     arps = np.zeros_like(pads)
@@ -333,7 +329,7 @@ def launch_music() -> np.ndarray:
         for i in range(8):
             put(drums, hat(0.9 if i % 2 else 0.5, seed=9 + i), s + i * beat / 2)
         put(drums, hat(0.6, open_=True), s + 3.5 * beat)
-        if b % 2 == 0:
+        if b % beat_bars == 0:
             put(drums, crash(0.5 if b else 0.9), s)
         if b == bars - 1:
             for i in range(8):
