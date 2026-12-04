@@ -274,76 +274,80 @@ def sfx_swoosh_up() -> np.ndarray:
 def launch_music() -> np.ndarray:
     tm = json.loads((SRC / 'timing.json').read_text())
     fps, L = tm['fps'], tm['launch']
-    t_brand = L['hook'] / fps
-    t_prod = (L['hook'] + L['brand']) / fps
-    t_outro = (L['hook'] + L['brand'] + L['vault'] + L['sync'] + L['agents'] + L['menubar']) / fps
-    end = t_outro + L['outro'] / fps
-
-    beat = 60.0 / 112.0  # crisp, confident 112 BPM modern groove
+    punch = (L['need'] + L['flurry'] + L['never'] + L['tease']) / fps
+    feat = punch + L['punch'] / fps
+    outro = feat + L['beats'] * L['beat'] / fps
+    end = outro + L['outro'] / fps
+    beat = L['beat'] / fps / 8  # two bars of 4/4 per feature
     bar = beat * 4
 
     pads = np.zeros((secs(end + 4), 2))
-    keys = np.zeros_like(pads)
+    arps = np.zeros_like(pads)
     drums = np.zeros_like(pads)
     low = np.zeros_like(pads)
 
-    # Hook: calm dark atmospheric pad + soft filtered pulse leading into brand reveal.
-    n_hook = secs(t_brand)
-    dr = sweep(
-        pad([45, 52, 57, 64], t_brand, cutoff=3200, a=1.2, r=0.3)[:n_hook],
-        'low',
-        np.geomspace(260, 1200, n_hook),
-    )
-    put(pads, dr, 0, 0.72)
-    put(low, sine(mtof(33), n_hook) * env(n_hook, 1.5, 0.25) * 0.42, 0)
-    for s in np.arange(0.6, t_brand - 0.8, beat * 2):
-        put(drums, filt(kick(0.45, 0.55), 'low', 220), s)
+    # Teaser: a drone that opens up, a heartbeat, a riser, then silence before the hit.
+    dl = punch - 0.12
+    n = secs(dl)
+    dr = sweep(pad([45, 52, 57, 60, 64], dl, cutoff=6000, a=2.5, r=0.12)[:n], 'low', np.geomspace(220, 1800, n))
+    put(pads, dr, 0, 0.9)
+    put(low, sine(mtof(33), n) * env(n, 3, 0.12) * 0.5, 0)
+    for k in np.arange(2.8, punch - 1.6, beat * 2):
+        put(drums, filt(kick(0.55, 0.6), 'low', 260), k)
+        put(drums, filt(kick(0.3, 0.5), 'low', 220), k + 0.17)
+    rs = punch - 2.3
+    put(pads, sfx_swoosh_up()[: secs(punch - 0.12 - rs)], rs + 0.6, 0.7)
 
-    # Brand reveal: warm resonant chord bloom, subtle Rhodes chime.
-    brand_dur = t_prod - t_brand
-    put(pads, pad([45, 57, 60, 64, 67, 71], brand_dur + 0.5, cutoff=2100, a=0.05, r=0.8), t_brand, 0.78)
-    put(keys, epiano([57, 64, 67, 71], brand_dur, 0.45), t_brand + 0.08)
-    put(low, bass(33, brand_dur, 0.52), t_brand)
+    # Punchline: a wide chord on the hit, shimmering arpeggios under the brand.
+    hit = punch + 14 / fps
+    put(pads, pad([45, 57, 60, 64, 67, 71, 76], feat - hit, cutoff=2600, a=0.02, r=0.5), hit, 0.9)
+    put(low, bass(33, feat - hit, 0.6), hit)
+    arp = [81, 84, 88, 83]
+    k = 0
+    for s in np.arange(punch + 78 / fps, feat - 0.05, beat / 2):
+        put(arps, stereo(pluck(arp[k % 4], 0.4, bright=4500, gain=0.12 + 0.18 * (s - punch) / (feat - punch)), pan=(k % 2) - 0.5), s)
+        k += 1
+    for i, s in enumerate(np.arange(feat - bar / 2, feat - 0.01, beat / 4)):
+        put(drums, clap(0.15 + 0.5 * i / 8), s)
 
-    # Product showcase: warm minimal groove (Am9 -> Fmaj7 -> Cmaj9 -> G6), clean under VO.
+    # Features: Am F C G, two bars each feature, half-time drums, arps through a delay.
     chords = [
-        (33, [57, 60, 64, 67, 71]),
-        (29, [53, 57, 60, 64, 69]),
-        (36, [55, 60, 64, 67, 74]),
-        (31, [55, 59, 62, 67, 71]),
+        (33, [57, 60, 64, 67]),
+        (29, [57, 60, 64, 65]),
+        (36, [55, 60, 64, 67]),
+        (31, [55, 59, 62, 67]),
     ]
-    bars = int(np.ceil((t_outro - t_prod) / bar))
+    bars = int(round((outro - feat) / bar))
     for b in range(bars):
-        s = t_prod + b * bar
-        if s >= t_outro - 0.05:
-            break
+        s = feat + b * bar
         root, notes = chords[b % 4]
-        dur = min(bar, t_outro - s)
-        put(pads, pad(notes[:4], dur, cutoff=1250, a=0.08, r=0.4), s, 0.44)
-        put(keys, epiano(notes[1:], min(bar * 0.9, dur), 0.36), s)
-        if s + 2.5 * beat < t_outro - 0.1:
-            put(keys, epiano([notes[2], notes[4]], beat * 1.1, 0.18), s + 2.5 * beat)
-        for e in (0, 1.5, 2.5):
-            if s + e * beat < t_outro - 0.08:
-                put(low, bass(root, beat * 0.85, 0.48), s + e * beat)
+        put(pads, pad(notes, bar, cutoff=1500, a=0.03, r=0.3), s, 0.55)
+        for i, e in enumerate([0, 1, 3, 4, 6, 7]):
+            put(low, bass(root + (12 if e in (3, 7) else 0), beat / 2 * 0.9, 0.55), s + e * beat / 2)
+        tones = [notes[0] + 12, notes[1] + 12, notes[2] + 12, notes[3] + 12]
+        for i in range(16):
+            put(arps, stereo(pluck(tones[[0, 1, 2, 3, 2, 1, 2, 3][i % 8]], 0.3, bright=3600, gain=0.13), pan=0.3 * np.sin(i)), s + i * beat / 4)
         for e in (0, 1.75, 2.5):
-            if s + e * beat < t_outro - 0.08:
-                put(drums, filt(kick(0.75, 0.8), 'low', 2400), s + e * beat)
-        if s + 2 * beat < t_outro - 0.08:
-            put(drums, filt(clap(0.32), 'low', 4800), s + 2 * beat)
+            put(drums, kick(0.9), s + e * beat)
+        put(drums, clap(0.6), s + 2 * beat)
         for i in range(8):
-            t_hat = s + i * beat / 2
-            if t_hat < t_outro - 0.08:
-                put(drums, hat(0.45 if i % 2 else 0.22, seed=19 + i), t_hat)
+            put(drums, hat(0.9 if i % 2 else 0.5, seed=9 + i), s + i * beat / 2)
+        put(drums, hat(0.6, open_=True), s + 3.5 * beat)
+        if b % 2 == 0:
+            put(drums, crash(0.5 if b else 0.9), s)
+        if b == bars - 1:
+            for i in range(8):
+                put(drums, clap(0.25 + 0.05 * i), s + 2 * beat + i * beat / 4)
 
-    # Outro: warm resolving chord + subtle descending chime tail.
-    outro_dur = end - t_outro
-    put(pads, pad([45, 57, 64, 67, 71, 76], outro_dur, cutoff=1850, a=0.06, r=2.8), t_outro, 0.78)
-    put(keys, epiano([64, 67, 71, 76], outro_dur * 0.85, 0.42), t_outro + 0.05)
-    put(low, bass(33, min(3.2, outro_dur), 0.52), t_outro)
-    put(drums, filt(kick(0.6, 0.7), 'low', 1800), t_outro)
+    # Outro: one long chord with a slow sparkle.
+    put(pads, pad([45, 57, 64, 67, 71, 76], end - outro, cutoff=2200, a=0.02, r=3.5), outro, 0.9)
+    put(low, bass(33, 3.5, 0.7), outro)
+    put(drums, kick(1.0), outro)
+    put(drums, crash(1.0), outro)
+    for i, m in enumerate([81, 88, 93, 91, 88, 84, 81]):
+        put(arps, stereo(pluck(m, 1.0, bright=5000, gain=0.16), pan=(i % 2) - 0.5), outro + 0.3 + i * beat)
 
-    mix = reverb(pads, 2.8, 0.32) + reverb(keys, 2.2, 0.28) + reverb(drums, 0.9, 0.06) + low
+    mix = reverb(pads, 3.2, 0.35) + reverb(delay(arps, beat * 0.75, 0.38), 2.6, 0.4) + reverb(drums, 1.2, 0.08) + low
     mix = mix[: secs(end + 0.2)]
     return master(mix)
 

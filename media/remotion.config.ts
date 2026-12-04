@@ -18,7 +18,7 @@ Config.setVideoImageFormat('png')
 Config.setCodec('h264')
 Config.setPixelFormat('yuv420p')
 Config.setColorSpace('bt709')
-Config.setCrf(12)
+Config.setCrf(10)
 Config.setX264Preset('slow')
 Config.setConcurrency(8)
 
@@ -29,7 +29,7 @@ Config.overrideFfmpegCommand(({ type, args }) => {
   return [
     ...args.slice(0, outIdx),
     '-x264-params',
-    'aq-mode=3:aq-strength=0.9:deblock=-1,-1',
+    'aq-mode=3:aq-strength=1.0:deblock=-1,-1',
     '-movflags',
     '+faststart',
     args[outIdx],

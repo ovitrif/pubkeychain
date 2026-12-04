@@ -1,12 +1,13 @@
 {
   "fps": 30,
   "launch": {
-    "hook": 186,
-    "brand": 114,
-    "sync": 234,
-    "agents": 306,
-    "vault": 252,
-    "menubar": 186,
-    "outro": 174
+    "need": 78,
+    "flurry": 102,
+    "never": 114,
+    "tease": 51,
+    "punch": 204,
+    "beat": 192,
+    "beats": 5,
+    "outro": 144
   }
 }

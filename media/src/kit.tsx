@@ -210,9 +210,8 @@ export const Chip: React.FC<{ children: React.ReactNode; style?: React.CSSProper
       padding: '16px 30px',
       borderRadius: 999,
       color: hot ? c.lime : c.text,
-      background: 'linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02))',
-      border: `1px solid ${hot ? 'rgba(200,255,0,0.45)' : c.line}`,
-      boxShadow: hot ? '0 0 40px rgba(200,255,0,0.18)' : '0 10px 30px rgba(0,0,0,0.4)',
+      background: hot ? '#171d0f' : '#141613',
+      border: `1px solid ${hot ? 'rgba(200,255,0,0.5)' : 'rgba(255,255,255,0.14)'}`,
       whiteSpace: 'nowrap',
       ...style,
     }}
@@ -359,8 +358,8 @@ export const Kicker: React.FC<{ children: React.ReactNode; at?: number }> = ({ c
   const o = fade(f, at, at + 14)
   const w = interpolate(f, [at, at + 18], [0, 44], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 16, opacity: o, fontFamily: mono, fontSize: 24, letterSpacing: '0.14em', color: c.lime, textTransform: 'uppercase' }}>
-      <div style={{ width: w, height: 3, borderRadius: 2, background: c.lime, boxShadow: '0 0 14px rgba(200,255,0,0.7)' }} />
+    <div style={{ display: 'flex', alignItems: 'center', gap: 16, opacity: o, fontFamily: mono, fontSize: 22, letterSpacing: '0.14em', color: c.lime, textTransform: 'uppercase' }}>
+      <div style={{ width: w, height: 3, borderRadius: 2, background: c.lime }} />
       {children}
     </div>
   )

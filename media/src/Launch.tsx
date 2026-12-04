@@ -1,479 +1,399 @@
 import React from 'react'
 import { AbsoluteFill, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion'
-import { AppWindow, Backdrop, Clip, Glint, Lights, Logo, MacMenuBar, Scramble, Words, ease, fade } from './kit'
+import { AppWindow, Backdrop, Chip, Clip, Glint, type Key, Kicker, Logo, MacMenuBar, Scramble, Words, ease, fade } from './kit'
 import { type Cue, type Hit, Music, Sfx, Voice, checkCues } from './sound'
 import { c, mono, sans } from './theme'
 import timing from './timing.json'
 
-const { hook: HOOK, brand: BRAND, vault: VAULT, sync: SYNC, agents: AGENTS, menubar: MENUBAR, outro: OUTRO } = timing.launch
-
+const { need, flurry, never, tease, punch, beat: BEAT, outro: OUTRO } = timing.launch
 const AT = {
-  hook: 0,
-  brand: HOOK,
-  sync: HOOK + BRAND,
-  agents: HOOK + BRAND + SYNC,
-  vault: HOOK + BRAND + SYNC + AGENTS,
-  menubar: HOOK + BRAND + SYNC + AGENTS + VAULT,
-  outro: HOOK + BRAND + SYNC + AGENTS + VAULT + MENUBAR,
+  need: 0,
+  flurry: need,
+  never: need + flurry,
+  tease: need + flurry + never,
+  punch: need + flurry + never + tease,
 }
+const FEATURES_AT = AT.punch + punch
 
-export const LAUNCH_FRAMES = AT.outro + OUTRO
+const Center: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => (
+  <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', ...style }}>{children}</AbsoluteFill>
+)
 
-const Typed: React.FC<{ text: string; at: number; dur: number }> = ({ text, at, dur }) => {
-  const f = useCurrentFrame()
-  const n = Math.floor(interpolate(f, [at, at + dur], [0, text.length], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }))
-  const caret = f >= at && f <= at + dur + 10 && Math.floor(f / 8) % 2 === 0
-  return (
-    <>
-      {text.slice(0, n)}
-      {caret && <span style={{ display: 'inline-block', width: 10, height: 22, background: c.lime, verticalAlign: '-3px', marginLeft: 3 }} />}
-    </>
-  )
-}
+/** Scene 1: Kinetic hook. */
+const Need: React.FC = () => (
+  <Center>
+    <Words text="Your agents need secrets." size={124} align="center" accent={{ secrets: c.lime }} stagger={4} at={4} out={need - 14} />
+  </Center>
+)
 
-/** Scene 1: Real terminal demo showing an agent getting work done while raw secrets stay redacted. */
-const HookScene: React.FC = () => {
+const SECRETS = ['OPENAI_API_KEY', 'GH_TOKEN', 'ssh m5a', 'AWS 2FA', 'STRIPE_SECRET', 'id_ed25519', 'DATABASE_URL', 'Kraken 2FA']
+
+/** Scene 2: Scrambled credential flurry — crisp 1px chips, zero middots or muddy shadows. */
+const Flurry: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
-  const termIn = spring({ frame: f - 8, fps, config: { damping: 24, mass: 0.9 } })
-  const out = fade(f, HOOK - 14, HOOK)
-
-  const cmd1 = 'pkc run -e GH_TOKEN=Work/Dev/GitHub#token -- gh pr list'
-  const cmd2 = 'pkc run -e GH_TOKEN=Work/Dev/GitHub#token -- echo "$GH_TOKEN"'
-
-  const out1 = fade(f, 56, 64)
-  const line2 = fade(f, 74, 80)
-  const out2 = fade(f, 118, 124)
-  const wipe = interpolate(f, [132, 150], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
-  const redacted = f >= 142
-
   return (
-    <AbsoluteFill
-      style={{
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexDirection: 'column',
-        gap: 44,
-        opacity: 1 - out,
-        transform: `translateY(${out * -14}px)`,
-      }}
-    >
-      <div style={{ maxWidth: 1180, textAlign: 'center' }}>
-        <Words
-          text="Let AI agents use your accounts without ever seeing the keys."
-          size={62}
-          weight={700}
-          align="center"
-          accent={{ keys: c.lime }}
-          stagger={2}
-          at={2}
-          tracking={-0.035}
-        />
-      </div>
-
-      <div
-        style={{
-          width: 1080,
-          borderRadius: 16,
-          overflow: 'hidden',
-          background: '#111310',
-          border: '1px solid rgba(255,255,255,0.14)',
-          opacity: Math.min(1, termIn * 1.4),
-          transform: `translateY(${(1 - termIn) * 26}px) scale(${0.97 + termIn * 0.03})`,
-        }}
-      >
-        <div
-          style={{
-            height: 40,
-            background: 'rgba(255,255,255,0.025)',
-            borderBottom: '1px solid rgba(255,255,255,0.07)',
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontFamily: mono,
-            fontSize: 13,
-            color: c.dim,
-          }}
-        >
-          <Lights k={1} cy={20} />
-          <span>agent session</span>
-        </div>
-
-        <div
-          style={{
-            padding: '30px 34px 34px',
-            fontFamily: mono,
-            fontSize: 22,
-            lineHeight: 1.7,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-            minHeight: 248,
-          }}
-        >
-          <div style={{ display: 'flex', gap: 14 }}>
-            <span style={{ color: c.lime }}>$</span>
-            <span style={{ color: c.text }}>
-              <Typed text={cmd1} at={14} dur={38} />
-            </span>
-          </div>
-
+    <AbsoluteFill>
+      <Center style={{ top: -320 }}>
+        <Words text="API keys. Tokens. Two-factor codes." size={58} weight={600} color={c.muted} align="center" at={2} stagger={3} out={flurry - 14} />
+      </Center>
+      {SECRETS.map((s, i) => {
+        const col = i % 4
+        const row = Math.floor(i / 4)
+        const p = spring({ frame: f - 5 - i * 3, fps, config: { damping: 18, mass: 0.7 } })
+        const leave = fade(f, flurry - 16 + i, flurry - 4 + i)
+        const x = (col - 1.5) * 420 + (row ? 110 : -110)
+        const y = (row - 0.5) * 150 + 40
+        return (
           <div
+            key={s}
             style={{
-              paddingLeft: 28,
-              color: c.muted,
-              opacity: out1,
-              transform: `translateY(${(1 - out1) * 6}px)`,
-              display: 'flex',
-              gap: 24,
+              position: 'absolute',
+              left: 960 + x,
+              top: 540 + y,
+              transform: `translate(-50%, -50%) scale(${0.45 + p * 0.55 - leave * 0.18}) rotate(${(1 - p) * (i % 2 ? 7 : -7)}deg)`,
+              opacity: Math.min(1, p) * (1 - leave),
             }}
           >
-            <span style={{ color: '#86efac' }}>#42</span>
-            <span style={{ color: c.text }}>Fix token refresh on reconnect</span>
-            <span style={{ color: c.dim }}>open</span>
+            <Chip hot={i === 1}>
+              <Scramble text={s} at={5 + i * 3} dur={14} seed={s} />
+            </Chip>
           </div>
-
-          <div style={{ height: 10 }} />
-
-          <div style={{ display: 'flex', gap: 14, opacity: line2 }}>
-            <span style={{ color: c.lime }}>$</span>
-            <span style={{ color: c.text }}>
-              <Typed text={cmd2} at={78} dur={36} />
-            </span>
-          </div>
-
-          <div style={{ paddingLeft: 28, opacity: out2, position: 'relative', alignSelf: 'flex-start' }}>
-            <span style={{ color: redacted ? c.lime : '#fca5a5', fontWeight: redacted ? 600 : 400 }}>
-              {redacted ? '[redacted by pkc]' : <Scramble text="ghp_7Hq2kV9xLm0Rt8sW" at={118} dur={12} seed="tok" />}
-            </span>
-            <div
-              style={{
-                position: 'absolute',
-                left: 26,
-                top: 2,
-                bottom: 2,
-                width: `calc((100% - 22px) * ${wipe})`,
-                background: c.lime,
-                borderRadius: 5,
-                opacity: wipe < 1 ? 0.95 : fade(f, 150, 160, 0.95, 0),
-              }}
-            />
-          </div>
-        </div>
-      </div>
+        )
+      })}
     </AbsoluteFill>
   )
 }
 
-/** Scene 2: Clean brand reveal. */
-const BrandScene: React.FC = () => {
+/** Scene 3: Redaction wipe — agents run commands, never see the secret. */
+const Never: React.FC = () => {
   const f = useCurrentFrame()
-  const { fps } = useVideoConfig()
-  const enter = spring({ frame: f - 2, fps, config: { damping: 24, mass: 0.85 } })
-  const out = fade(f, BRAND - 14, BRAND)
+  const bar = interpolate(f, [54, 72], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
+  const swapped = f > 66
+  const out = fade(f, never - 14, never)
   return (
-    <AbsoluteFill
-      style={{
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexDirection: 'column',
-        gap: 30,
-        opacity: 1 - out,
-        transform: `translateY(${out * -12}px)`,
-      }}
-    >
+    <Center style={{ gap: 60, opacity: 1 - out, transform: `translateY(${out * -14}px)` }}>
+      <Words text="They should never see them." size={108} align="center" accent={{ never: c.lime }} stagger={4} at={2} />
       <div
         style={{
+          fontFamily: mono,
+          fontSize: 38,
+          padding: '26px 38px',
+          borderRadius: 16,
+          background: '#111310',
+          border: '1px solid rgba(255,255,255,0.14)',
+          opacity: fade(f, 18, 30),
+          transform: `translateY(${(1 - fade(f, 18, 30)) * 24}px)`,
           display: 'flex',
-          alignItems: 'center',
-          gap: 34,
-          opacity: Math.min(1, enter * 1.4),
-          transform: `translateY(${(1 - enter) * 20}px)`,
+          gap: 20,
+          minWidth: 1020,
         }}
       >
-        <Logo size={116} draw={interpolate(f, [2, 34], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })} glow={22} />
-        <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 118, letterSpacing: '-0.045em', lineHeight: 1 }}>
-          <Glint a={22} b={72}>Pubkeychain</Glint>
-        </div>
+        <span style={{ color: c.lime }}>$</span>
+        <span style={{ color: c.text }}>pkc run -- curl api.github.com</span>
       </div>
-      <Words
-        text="KeePass meets Pubky."
-        size={46}
-        weight={600}
-        color={c.text}
-        accent={{ Pubky: c.lime }}
-        align="center"
-        at={18}
-        stagger={3}
-        tracking={-0.025}
-      />
-    </AbsoluteFill>
+      <div style={{ position: 'relative', fontFamily: mono, fontSize: 38, height: 48, opacity: fade(f, 28, 38) }}>
+        <span style={{ color: swapped ? c.lime : '#fca5a5', fontWeight: swapped ? 600 : 400 }}>
+          {swapped ? 'Authorization: token [redacted by pkc]' : <Scramble text="Authorization: token ghp_7Hq2kV9xLm0Rt" at={30} dur={22} seed="gh" />}
+        </span>
+        <div
+          style={{
+            position: 'absolute',
+            left: -14,
+            top: -6,
+            bottom: -6,
+            width: `calc(${bar * 100}% + 28px)`,
+            background: c.lime,
+            borderRadius: 8,
+            opacity: bar < 1 ? 1 : fade(f, 72, 82, 1, 0),
+          }}
+        />
+      </div>
+    </Center>
   )
 }
 
-/** Shared top editorial header aligned flush with the 1280px AppWindow edges. */
-const StageHeader: React.FC<{ title: string; hints: React.ReactNode[] }> = ({ title, hints }) => {
-  const f = useCurrentFrame()
-  const o = fade(f, 2, 16)
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        left: 320,
-        right: 320,
-        top: 60,
-        display: 'flex',
-        alignItems: 'baseline',
-        justifyContent: 'space-between',
-        gap: 32,
-        opacity: o,
-        transform: `translateY(${(1 - o) * 10}px)`,
-      }}
-    >
-      <div style={{ fontFamily: sans, fontSize: 38, fontWeight: 700, letterSpacing: '-0.03em', color: c.text }}>{title}</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 26, fontFamily: sans, fontSize: 19, color: c.muted, whiteSpace: 'nowrap' }}>
-        {hints.map((h, i) => (
-          <span key={i}>{h}</span>
-        ))}
-      </div>
-    </div>
-  )
-}
+const FLASHES: { src: string; from: number; keys: Key[]; size?: [number, number] }[] = [
+  { src: '01-ring', from: 7.5, keys: [[7.5, 1.35, 0.5, 0.52]], size: [680, 800] },
+  { src: '07-agents', from: 2.0, keys: [[2.0, 1.45, 0.55, 0.45]] },
+  { src: '05-entry', from: 9.0, keys: [[9.0, 1.75, 0.56, 0.34]] },
+]
 
-/** Scene 5: Full 1:1 native macOS window showing the open KeePass vault with favicons, live 2FA, and search. */
-const VaultScene: React.FC = () => {
+/** Scene 4: 3 rapid percussion-synced app flashes leading into the collision impact. */
+const Tease: React.FC = () => {
   const f = useCurrentFrame()
-  const { fps } = useVideoConfig()
-  const enter = spring({ frame: f, fps, config: { damping: 24, mass: 0.9 } })
-  const out = fade(f, VAULT - 12, VAULT)
-  const w = 1280
-  const h = 820
+  const len = 17
+  const i = Math.min(FLASHES.length - 1, Math.floor(f / len))
+  const local = f - i * len
+  const flash = interpolate(local, [0, 4], [0.45, 0], { extrapolateRight: 'clamp' })
+  const push = interpolate(local, [0, len], [1.05, 1], { extrapolateRight: 'clamp' })
+  const x = FLASHES[i]
+  const [sw, sh] = x.size ?? [1280, 820]
+  const h = 760
+  const w = Math.round((h * sw) / sh)
   return (
-    <AbsoluteFill style={{ opacity: 1 - out }}>
-      <StageHeader
-        title="One open vault across your devices."
-        hints={['Standard KDBX 4', 'Live 2FA codes', 'Website icons']}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          left: (1920 - w) / 2,
-          top: 152,
-          opacity: Math.min(1, enter * 1.4),
-          transform: `translateY(${(1 - enter) * 24}px) scale(${0.975 + enter * 0.025})`,
-        }}
-      >
+    <Center>
+      <div style={{ transform: `scale(${push})` }}>
         <AppWindow width={w} height={h} radius={17}>
-          <Clip src="04-keyboard" from={0.4} rate={1.55} width={w} height={h} source={[1280, 820]} />
+          <Clip src={x.src} from={x.from} keys={x.keys} width={w} height={h} source={[sw, sh]} />
         </AppWindow>
       </div>
+      <AbsoluteFill style={{ background: c.lime, opacity: flash * 0.22, pointerEvents: 'none' }} />
+    </Center>
+  )
+}
+
+/** Scene 5: The collision punchline — KeePass meets Pubky -> Pubkeychain. */
+const Punchline: React.FC = () => {
+  const f = useCurrentFrame()
+  const { fps } = useVideoConfig()
+  const inL = spring({ frame: f - 4, fps, config: { damping: 18, mass: 0.7 } })
+  const inR = spring({ frame: f - 10, fps, config: { damping: 18, mass: 0.7 } })
+  const meets = spring({ frame: f - 18, fps, config: { damping: 20, mass: 0.6 } })
+  const lift = interpolate(f, [62, 82], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
+  const brand = spring({ frame: f - 76, fps, config: { damping: 22, mass: 0.8 } })
+  const out = fade(f, punch - 14, punch)
+
+  return (
+    <AbsoluteFill style={{ opacity: 1 - out }}>
+      <Center
+        style={{
+          transform: `translateY(${lift * -155}px) scale(${1 - lift * 0.36})`,
+          opacity: 1 - lift * 0.15,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            gap: 34,
+            fontFamily: sans,
+            fontWeight: 800,
+            fontSize: 118,
+            letterSpacing: '-0.045em',
+            lineHeight: 1,
+          }}
+        >
+          <span style={{ color: c.text, transform: `translateX(${(1 - inL) * -760}px)` }}>KeePass</span>
+          <span style={{ fontFamily: mono, fontWeight: 600, fontSize: 58, letterSpacing: 0, color: c.lime, opacity: meets, transform: `scale(${0.65 + meets * 0.35})` }}>
+            meets
+          </span>
+          <span style={{ color: c.text, transform: `translateX(${(1 - inR) * 760}px)` }}>Pubky</span>
+        </div>
+      </Center>
+
+      <Center style={{ gap: 32, top: 100, opacity: brand, transform: `translateY(${(1 - brand) * 48}px)` }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
+          <Logo size={136} draw={interpolate(f, [76, 112], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })} />
+          <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 138, letterSpacing: '-0.05em', lineHeight: 1 }}>
+            <Glint a={98} b={146}>Pubkeychain</Glint>
+          </div>
+        </div>
+        <Words
+          text="Decentralized KeePass sync over Pubky — built for AI agents."
+          size={40}
+          weight={500}
+          color={c.muted}
+          align="center"
+          at={104}
+          stagger={2}
+          tracking={-0.015}
+        />
+      </Center>
     </AbsoluteFill>
   )
 }
 
-/** Scene 3: Decentralized encrypted sync over Pubky + standard KeePass (.kdbx), true proportional Setup window (0.9x). */
-const SyncScene: React.FC = () => {
+type Beat = {
+  n: string
+  kicker: string
+  title: string
+  accent?: Record<string, string>
+  body: string
+  src: string
+  from: number
+  rate: number
+  keys?: Key[]
+  size?: [number, number]
+}
+
+const BEATS: Beat[] = [
+  {
+    n: '01',
+    kicker: 'Decentralized sync',
+    title: 'Synced over Pubky',
+    accent: { Pubky: c.lime },
+    body: 'Encrypted end-to-end on your Pubky homeserver, signed in with Pubky Ring. No cloud lock-in.',
+    src: '01-ring',
+    from: 4.8,
+    rate: 1.2,
+    size: [680, 800],
+  },
+  {
+    n: '02',
+    kicker: 'Built for AI agents',
+    title: 'Agents use keys, never read them',
+    accent: { never: c.lime },
+    body: 'CLI and MCP inject secrets inside the daemon, redact output, and write every call to the activity log.',
+    src: '07-agents',
+    from: 0.05,
+    rate: 0.88,
+  },
+  {
+    n: '03',
+    kicker: 'Open KeePass format',
+    title: 'Bring your .kdbx',
+    accent: { '.kdbx': c.lime },
+    body: 'Standard KDBX 4 encrypted with Argon2id. Open the same file in KeePassXC or stay offline anytime.',
+    src: '02-import',
+    from: 4.6,
+    rate: 1.75,
+    size: [680, 800],
+  },
+  {
+    n: '04',
+    kicker: 'Live 2FA and icons',
+    title: '2FA from any screenshot',
+    accent: { '2FA': c.lime },
+    body: 'Drop an uncropped QR grab to auto-fill title, account, and TOTP secret. Website icons travel in the vault.',
+    src: '06-new-entry',
+    from: 1.2,
+    rate: 1.15,
+  },
+]
+
+/** Product beat: bold editorial left/right + crisp true-proportion macOS window (no 3D clipping). */
+const Feature: React.FC<{ beat: Beat; flip: boolean }> = ({ beat, flip }) => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const enter = spring({ frame: f, fps, config: { damping: 24, mass: 0.9 } })
-  const out = fade(f, SYNC - 12, SYNC)
-  const swap = fade(f, 132, 148)
-  const w = 612
-  const h = 720
+  const leave = fade(f, BEAT - 12, BEAT)
+  const [sw, sh] = beat.size ?? [1280, 820]
+  const portrait = sh > sw
+  const h = portrait ? 760 : 666
+  const w = Math.round((h * sw) / sh)
+  const dir = flip ? -1 : 1
+  const textX = flip ? 1920 - 110 - 620 : 110
+  const stageLeft = flip ? 90 : 1920 - 90 - 1040
+  const winX = stageLeft + Math.round((1040 - w) / 2)
+
   return (
-    <AbsoluteFill style={{ opacity: 1 - out }}>
+    <AbsoluteFill style={{ opacity: 1 - leave }}>
       <div
         style={{
           position: 'absolute',
-          left: 140,
+          left: textX,
           top: 0,
           bottom: 0,
-          width: 660,
+          width: 620,
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
-          gap: 26,
+          gap: 24,
+          transform: `translateX(${leave * -28 * dir}px)`,
         }}
       >
-        <Words
-          text="Decentralized sync over Pubky."
-          size={58}
-          weight={700}
-          accent={{ Pubky: c.lime }}
-          at={4}
-          stagger={2}
-          tracking={-0.035}
-        />
+        <div style={{ fontFamily: mono, fontSize: 108, fontWeight: 600, color: 'transparent', WebkitTextStroke: '1.5px rgba(200,255,0,0.38)', lineHeight: 1, opacity: fade(f, 0, 12) }}>
+          {beat.n}
+        </div>
+        <Kicker at={4}>{beat.kicker}</Kicker>
+        <Words text={beat.title} size={66} accent={beat.accent} at={6} stagger={2} tracking={-0.035} />
         <div
           style={{
             fontFamily: sans,
-            fontSize: 26,
+            fontSize: 27,
             lineHeight: 1.5,
             color: c.muted,
-            opacity: fade(f, 14, 28),
-            transform: `translateY(${(1 - fade(f, 14, 28)) * 10}px)`,
+            opacity: fade(f, 16, 28),
+            transform: `translateY(${(1 - fade(f, 16, 28)) * 10}px)`,
           }}
         >
-          Your vault stays a standard KeePass (.kdbx) file — encrypted end-to-end and synced across devices via Pubky, a decentralized web protocol. Your homeserver, or strictly offline.
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            gap: 32,
-            marginTop: 12,
-            paddingTop: 22,
-            borderTop: '1px solid rgba(255,255,255,0.09)',
-            fontFamily: sans,
-            fontSize: 20,
-            fontWeight: 500,
-            opacity: fade(f, 20, 34),
-          }}
-        >
-          <span style={{ color: swap < 0.5 ? c.lime : c.dim }}>Encrypted Pubky Ring sync</span>
-          <span style={{ color: swap >= 0.5 ? c.lime : c.dim }}>Standard KeePass file</span>
+          {beat.body}
         </div>
       </div>
 
       <div
         style={{
           position: 'absolute',
-          right: 170,
-          top: (1080 - h) / 2,
+          left: winX,
+          top: Math.round((1080 - h) / 2),
+          transform: `translateX(${(1 - enter) * 80 * dir}px) scale(${0.97 + enter * 0.03})`,
           opacity: Math.min(1, enter * 1.4),
-          transform: `translateY(${(1 - enter) * 22}px) scale(${0.975 + enter * 0.025})`,
         }}
       >
-        <AppWindow width={w} height={h} radius={(17 * w) / 680}>
-          <div style={{ position: 'absolute', inset: 0, opacity: 1 - swap }}>
-            <Clip src="01-ring" from={4.8} rate={1.15} width={w} height={h} source={[680, 800]} />
-          </div>
-          <div style={{ position: 'absolute', inset: 0, opacity: swap }}>
-            <Sequence from={130} layout="none">
-              <Clip src="02-import" from={4.6} rate={1.75} width={w} height={h} source={[680, 800]} />
-            </Sequence>
-          </div>
+        <AppWindow width={w} height={h} radius={(17 * w) / sw}>
+          <Clip src={beat.src} from={beat.from} rate={beat.rate} keys={beat.keys} width={w} height={h} source={[sw, sh]} />
         </AppWindow>
       </div>
     </AbsoluteFill>
   )
 }
 
-/** Scene 4: Full 1:1 native macOS window showing Agents broker + live audit log entries landing. */
-const AgentsScene: React.FC = () => {
-  const f = useCurrentFrame()
-  const { fps } = useVideoConfig()
-  const enter = spring({ frame: f, fps, config: { damping: 24, mass: 0.9 } })
-  const out = fade(f, AGENTS - 12, AGENTS)
-  const w = 1280
-  const h = 820
-  return (
-    <AbsoluteFill style={{ opacity: 1 - out }}>
-      <StageHeader title="Built for AI agents. Never read the keys." hints={['CLI and MCP', 'Per-entry policies', 'Live audit log']} />
-      <div
-        style={{
-          position: 'absolute',
-          left: (1920 - w) / 2,
-          top: 152,
-          opacity: Math.min(1, enter * 1.4),
-          transform: `translateY(${(1 - enter) * 24}px) scale(${0.975 + enter * 0.025})`,
-        }}
-      >
-        <AppWindow width={w} height={h} radius={17}>
-          <Clip src="07-agents" from={0.05} rate={0.66} width={w} height={h} source={[1280, 820]} />
-        </AppWindow>
-      </div>
-    </AbsoluteFill>
-  )
-}
-
-/** Scene 6: Authentic macOS menu bar with Mini mode (420x780) and Generator (380x250) at TRUE 1:1 scale. */
-const MenuBarScene: React.FC = () => {
+/** Beat 05: Authentic macOS menu bar with Mini mode (420x780) + Generator (380x250) at TRUE 1:1 native scale. */
+const MenuBarBeat: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const miniIn = spring({ frame: f - 2, fps, config: { damping: 24, mass: 0.9 } })
-  const genIn = spring({ frame: f - 14, fps, config: { damping: 24, mass: 0.9 } })
-  const out = fade(f, MENUBAR - 12, MENUBAR)
-
-  const miniW = 420
-  const miniH = 780
-  const genW = 380
-  const genH = 250
+  const genIn = spring({ frame: f - 12, fps, config: { damping: 24, mass: 0.9 } })
+  const leave = fade(f, BEAT - 12, BEAT)
 
   return (
-    <AbsoluteFill style={{ opacity: 1 - out }}>
+    <AbsoluteFill style={{ opacity: 1 - leave }}>
       <MacMenuBar />
-
       <div
         style={{
           position: 'absolute',
-          left: 130,
+          left: 110,
           top: 34,
           bottom: 0,
-          width: 560,
+          width: 600,
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
-          gap: 26,
+          gap: 24,
         }}
       >
-        <Words text="Always ready in your menu bar." size={56} weight={700} at={4} stagger={2} tracking={-0.035} />
-        <div
-          style={{
-            fontFamily: sans,
-            fontSize: 26,
-            lineHeight: 1.5,
-            color: c.muted,
-            opacity: fade(f, 14, 28),
-            transform: `translateY(${(1 - fade(f, 14, 28)) * 10}px)`,
-          }}
-        >
-          Open mini mode from the menu bar to grab a login or 2FA code, or generate a strong password without unlocking your vault.
+        <div style={{ fontFamily: mono, fontSize: 108, fontWeight: 600, color: 'transparent', WebkitTextStroke: '1.5px rgba(200,255,0,0.38)', lineHeight: 1, opacity: fade(f, 0, 12) }}>
+          05
+        </div>
+        <Kicker at={4}>Menu bar</Kicker>
+        <Words text="Ready in your menu bar" size={66} accent={{ bar: c.lime }} at={6} stagger={2} tracking={-0.035} />
+        <div style={{ fontFamily: sans, fontSize: 27, lineHeight: 1.5, color: c.muted, opacity: fade(f, 16, 28) }}>
+          Mini mode for quick lookups and a standalone password generator at true native macOS size — even while locked.
         </div>
       </div>
 
-      {/* Mini mode at TRUE 1:1 native macOS pixel scale */}
-      <div
-        style={{
-          position: 'absolute',
-          left: 840,
-          top: 96,
-          opacity: Math.min(1, miniIn * 1.4),
-          transform: `translateY(${(1 - miniIn) * 22}px)`,
-        }}
-      >
-        <AppWindow width={miniW} height={miniH} radius={17}>
-          <Clip src="08-mini" from={0.1} rate={1.45} width={miniW} height={miniH} source={[420, 780]} />
+      <div style={{ position: 'absolute', left: 820, top: 96, opacity: Math.min(1, miniIn * 1.4), transform: `translateY(${(1 - miniIn) * 22}px)` }}>
+        <AppWindow width={420} height={780} radius={17}>
+          <Clip src="08-mini" from={0.1} rate={1.45} width={420} height={780} source={[420, 780]} />
         </AppWindow>
       </div>
 
-      {/* Menu bar password generator at TRUE 1:1 native macOS pixel scale */}
       <div
         style={{
           position: 'absolute',
-          left: 1320,
+          left: 1300,
           top: 96,
+          width: 380,
           display: 'flex',
           flexDirection: 'column',
-          gap: 34,
-          width: genW,
+          gap: 32,
           opacity: Math.min(1, genIn * 1.4),
           transform: `translateY(${(1 - genIn) * 22}px)`,
         }}
       >
-        <AppWindow width={genW} height={genH} radius={17}>
-          <Clip src="09-generator" from={0.2} rate={1.65} width={genW} height={genH} source={[380, 250]} />
+        <AppWindow width={380} height={250} radius={17}>
+          <Clip src="09-generator" from={0.2} rate={1.65} width={380} height={250} source={[380, 250]} />
         </AppWindow>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 22, paddingLeft: 4, opacity: fade(f, 26, 40) }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingLeft: 4, opacity: fade(f, 22, 36) }}>
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.09)', paddingTop: 18 }}>
-            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>Menu bar generator</div>
+            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>Standalone generator</div>
             <div style={{ fontFamily: sans, fontSize: 17, color: c.muted, marginTop: 4, lineHeight: 1.45 }}>
-              Ready from the tray without unlocking your vault.
+              Open from the tray without unlocking your vault.
             </div>
           </div>
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.09)', paddingTop: 18 }}>
-            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>Auto-clearing clipboard</div>
+            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>30s auto-clear</div>
             <div style={{ fontFamily: sans, fontSize: 17, color: c.muted, marginTop: 4, lineHeight: 1.45 }}>
               Copied secrets clear automatically after 30 seconds.
             </div>
@@ -484,113 +404,92 @@ const MenuBarScene: React.FC = () => {
   )
 }
 
-/** Scene 7: Clean, confident outro. */
-const OutroScene: React.FC = () => {
+/** Scene 7: Confident outro. */
+const Outro: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const s = spring({ frame: f, fps, config: { damping: 24, mass: 0.85 } })
   return (
-    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 30 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 32, opacity: s, transform: `translateY(${(1 - s) * 16}px)` }}>
-        <Logo size={116} draw={interpolate(f, [0, 30], [0, 1], { extrapolateRight: 'clamp' })} glow={26} />
-        <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 116, letterSpacing: '-0.045em', lineHeight: 1 }}>
+    <Center style={{ gap: 32 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 34, opacity: s, transform: `translateY(${(1 - s) * 18}px)` }}>
+        <Logo size={124} draw={interpolate(f, [0, 30], [0, 1], { extrapolateRight: 'clamp' })} />
+        <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 124, letterSpacing: '-0.045em', lineHeight: 1 }}>
           <Glint a={18} b={64}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words
-        text="KeePass meets Pubky."
-        size={44}
-        weight={600}
-        color={c.text}
-        accent={{ Pubky: c.lime }}
-        align="center"
-        at={16}
-        stagger={3}
-        tracking={-0.025}
-      />
-      <div
-        style={{
-          fontFamily: mono,
-          fontSize: 28,
-          color: c.text,
-          marginTop: 14,
-          opacity: fade(f, 30, 44),
-          transform: `translateY(${(1 - fade(f, 30, 44)) * 10}px)`,
-        }}
-      >
-        ovitrif.com/apps/pubkeychain
+      <Words text="KeePass meets Pubky." size={48} weight={600} color={c.text} accent={{ Pubky: c.lime }} align="center" at={14} stagger={3} tracking={-0.025} />
+      <div style={{ opacity: fade(f, 28, 42), transform: `translateY(${(1 - fade(f, 28, 42)) * 12}px)`, marginTop: 8 }}>
+        <Chip hot>ovitrif.com/apps/pubkeychain</Chip>
       </div>
-      <div
-        style={{
-          display: 'flex',
-          gap: 32,
-          fontFamily: sans,
-          fontSize: 20,
-          color: c.dim,
-          marginTop: 6,
-          opacity: fade(f, 40, 54),
-        }}
-      >
-        <span>github.com/ovitrif/pubkeychain</span>
+      <div style={{ display: 'flex', gap: 36, fontFamily: mono, fontSize: 21, color: c.dim, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: fade(f, 40, 54) }}>
         <span>macOS</span>
         <span>Linux</span>
         <span>CLI</span>
         <span>MCP</span>
       </div>
-    </AbsoluteFill>
+    </Center>
   )
 }
 
+const TOTAL_BEATS = BEATS.length + 1
+const OUTRO_AT = FEATURES_AT + TOTAL_BEATS * BEAT
+export const LAUNCH_FRAMES = OUTRO_AT + OUTRO
+
 const CUES: Cue[] = checkCues(
   [
-    { id: 'launch-hook', at: AT.hook + 10 },
-    { id: 'launch-brand', at: AT.brand + 10 },
-    { id: 'launch-sync', at: AT.sync + 10 },
-    { id: 'launch-agents', at: AT.agents + 10 },
-    { id: 'launch-vault', at: AT.vault + 10 },
-    { id: 'launch-menubar', at: AT.menubar + 12 },
-    { id: 'launch-outro', at: AT.outro + 10 },
+    { id: 'launch-need', at: AT.need + 6 },
+    { id: 'launch-flurry', at: AT.flurry + 4 },
+    { id: 'launch-never', at: AT.never + 6 },
+    { id: 'launch-meets', at: AT.punch + 6 },
+    { id: 'launch-brand', at: AT.punch + 64 },
+    ...BEATS.map((b, i) => ({ id: `launch-${b.n}`, at: FEATURES_AT + i * BEAT + 8 })),
+    { id: 'launch-05', at: FEATURES_AT + BEATS.length * BEAT + 8 },
+    { id: 'launch-outro', at: OUTRO_AT + 12 },
   ],
   LAUNCH_FRAMES,
 )
 
 const HITS: Hit[] = [
-  { name: 'tick', at: AT.hook + 56, volume: 0.2 },
-  { name: 'whoosh', at: AT.hook + 130, volume: 0.28 },
-  { name: 'tick', at: AT.hook + 142, volume: 0.35 },
-  { name: 'shimmer', at: AT.brand + 10, volume: 0.32 },
-  { name: 'whoosh', at: AT.sync - 4, volume: 0.26 },
-  { name: 'whoosh', at: AT.agents - 4, volume: 0.26 },
-  { name: 'whoosh', at: AT.vault - 4, volume: 0.26 },
-  { name: 'whoosh', at: AT.menubar - 4, volume: 0.26 },
-  { name: 'shimmer', at: AT.outro + 10, volume: 0.34 },
+  ...SECRETS.map((_, i) => ({ name: 'tick' as const, at: AT.flurry + 5 + i * 3, volume: 0.2 })),
+  { name: 'whoosh', at: AT.never + 50, volume: 0.34 },
+  { name: 'tick', at: AT.never + 66, volume: 0.38 },
+  ...FLASHES.map((_, i) => ({ name: 'hit' as const, at: AT.tease + i * 17, volume: 0.52 })),
+  { name: 'impact', at: AT.punch + 10, volume: 0.78 },
+  { name: 'shimmer', at: AT.punch + 86, volume: 0.42 },
+  ...Array.from({ length: TOTAL_BEATS }, (_, i) => ({ name: 'whoosh' as const, at: FEATURES_AT + i * BEAT - 6, volume: 0.35 })),
+  { name: 'shimmer', at: OUTRO_AT + 14, volume: 0.42 },
 ]
 
 export const Launch: React.FC = () => (
   <AbsoluteFill style={{ background: c.bg }}>
-    <Backdrop glow={0.95} grid={0} />
-    <Sequence from={AT.hook} durationInFrames={HOOK}>
-      <HookScene />
+    <Backdrop />
+    <Sequence from={AT.need} durationInFrames={need}>
+      <Need />
     </Sequence>
-    <Sequence from={AT.brand} durationInFrames={BRAND}>
-      <BrandScene />
+    <Sequence from={AT.flurry} durationInFrames={flurry}>
+      <Flurry />
     </Sequence>
-    <Sequence from={AT.sync} durationInFrames={SYNC}>
-      <SyncScene />
+    <Sequence from={AT.never} durationInFrames={never}>
+      <Never />
     </Sequence>
-    <Sequence from={AT.agents} durationInFrames={AGENTS}>
-      <AgentsScene />
+    <Sequence from={AT.tease} durationInFrames={tease}>
+      <Tease />
     </Sequence>
-    <Sequence from={AT.vault} durationInFrames={VAULT}>
-      <VaultScene />
+    <Sequence from={AT.punch} durationInFrames={punch}>
+      <Punchline />
     </Sequence>
-    <Sequence from={AT.menubar} durationInFrames={MENUBAR}>
-      <MenuBarScene />
+    {BEATS.map((b, i) => (
+      <Sequence key={b.n} from={FEATURES_AT + i * BEAT} durationInFrames={BEAT}>
+        <Feature beat={b} flip={i % 2 === 1} />
+      </Sequence>
+    ))}
+    <Sequence from={FEATURES_AT + BEATS.length * BEAT} durationInFrames={BEAT}>
+      <MenuBarBeat />
     </Sequence>
-    <Sequence from={AT.outro} durationInFrames={OUTRO}>
-      <OutroScene />
+    <Sequence from={OUTRO_AT} durationInFrames={OUTRO}>
+      <Outro />
     </Sequence>
-    <Music src="audio/launch-music.wav" cues={CUES} base={0.55} under={0.22} total={LAUNCH_FRAMES} fadeOut={30} />
+    <Music src="audio/launch-music.wav" cues={CUES} base={0.68} under={0.26} total={LAUNCH_FRAMES} fadeOut={24} />
     <Sfx hits={HITS} />
     <Voice cues={CUES} />
   </AbsoluteFill>

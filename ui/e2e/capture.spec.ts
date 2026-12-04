@@ -113,8 +113,10 @@ class Recorder {
     const outFile = path.join(OUT, `${name}.mp4`)
     execFileSync('ffmpeg', [
       '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile,
-      '-vf', `fps=${FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p`,
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-movflags', '+faststart',
+      '-vf', `fps=${FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv444p`,
+      '-c:v', 'libx264', '-preset', 'fast', '-crf', '0',
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+      '-movflags', '+faststart',
       outFile,
     ])
     const probe = execFileSync(
