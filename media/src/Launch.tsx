@@ -138,29 +138,29 @@ const Never: React.FC = () => {
   )
 }
 
-const FLASHES: { src: string; from: number; keys: Key[]; size?: [number, number] }[] = [
-  { src: '01-ring', from: 7.5, keys: [[7.5, 1.35, 0.5, 0.52]], size: [680, 800] },
-  { src: '07-agents', from: 2.0, keys: [[2.0, 1.45, 0.55, 0.45]] },
-  { src: '05-entry', from: 9.0, keys: [[9.0, 1.75, 0.56, 0.34]] },
+const FLASHES: { src: string; from: number; size?: [number, number] }[] = [
+  { src: '01-ring', from: 10.0, size: [680, 800] },
+  { src: '07-agents', from: 4.8 },
+  { src: '05-entry', from: 4.0 },
 ]
 
-/** Scene 4: 3 rapid percussion-synced app flashes leading into silence + impact. */
+/** Scene 4: 3 rapid percussion-synced full-window app flashes (1.0x uncropped, zero sliced edges). */
 const Tease: React.FC = () => {
   const f = useCurrentFrame()
   const len = 17
   const i = Math.min(FLASHES.length - 1, Math.floor(f / len))
   const local = f - i * len
   const flash = interpolate(local, [0, 4], [0.45, 0], { extrapolateRight: 'clamp' })
-  const push = interpolate(local, [0, len], [1.05, 1], { extrapolateRight: 'clamp' })
+  const push = interpolate(local, [0, len], [1.03, 1], { extrapolateRight: 'clamp' })
   const x = FLASHES[i]
   const [sw, sh] = x.size ?? [1280, 820]
-  const h = 760
+  const h = sh > sw ? 780 : 740
   const w = Math.round((h * sw) / sh)
   return (
     <Center>
       <div style={{ transform: `scale(${push})` }}>
-        <AppWindow width={w} height={h} radius={17}>
-          <Clip src={x.src} from={x.from} keys={x.keys} width={w} height={h} source={[sw, sh]} />
+        <AppWindow width={w} height={h} radius={(17 * w) / sw}>
+          <Clip src={x.src} from={x.from} width={w} height={h} source={[sw, sh]} />
         </AppWindow>
       </div>
       <AbsoluteFill style={{ background: c.lime, opacity: flash * 0.22, pointerEvents: 'none' }} />
@@ -261,8 +261,8 @@ const BEATS: Beat[] = [
     accent: { Pubky: c.lime },
     body: 'Encrypted end-to-end on your Pubky homeserver, signed in with Pubky Ring. No cloud lock-in.',
     src: '01-ring',
-    from: 4.8,
-    rate: 1.35,
+    from: 6.0,
+    rate: 1.25,
     size: [680, 800],
   },
   {
@@ -284,8 +284,8 @@ const BEATS: Beat[] = [
     accent: { KeePass: c.lime },
     body: 'Standard KDBX 4 encrypted with Argon2id. Open the same file in any KeePass client, or stay offline anytime.',
     src: '02-import',
-    from: 4.6,
-    rate: 2.0,
+    from: 6.8,
+    rate: 1.4,
     size: [680, 800],
   },
   {
