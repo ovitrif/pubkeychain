@@ -34,7 +34,7 @@ const BeatNum: React.FC<{ n: string; at?: number }> = ({ n, at = 0 }) => {
         fontWeight: 800,
         letterSpacing: '-0.04em',
         lineHeight: 1,
-        color: 'rgba(200,255,0,0.34)',
+        color: 'rgba(200,255,0,0.48)',
         fontVariantNumeric: 'tabular-nums',
         opacity: fade(f, at, at + 12),
       }}
@@ -440,26 +440,45 @@ const MenuBarBeat: React.FC = () => {
 }
 
 /**
- * Rich, band-free colored blob backdrop for the closing card:
- * pre-rendered in float64 with true Triangular-PDF (TPDF) dithering into outro-bg.png
- * so smooth Pubky lime, emerald, and deep teal blobs encode with zero 8-bit banding rings.
+ * Smooth crossfading colored blob backdrops across the entire video:
+ * every background is pre-rendered in float64 with Triangular-PDF (TPDF) dithering so
+ * H.264 encodes rich Pubky lime, emerald, and deep teal blobs with zero 8-bit banding rings.
  */
-const OutroBlobs: React.FC<{ opacity: number }> = ({ opacity }) => (
-  <AbsoluteFill style={{ opacity, pointerEvents: 'none', overflow: 'hidden' }}>
-    <Img src={staticFile('outro-bg.png')} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-  </AbsoluteFill>
-)
+const SceneBackdrops: React.FC = () => {
+  const f = useCurrentFrame()
+  const stages: { src: string; from: number }[] = [
+    { src: 'bg-intro.png', from: 0 },
+    { src: 'bg-punch.png', from: AT.punch },
+    ...BEATS.map((_, i) => ({ src: i % 2 === 1 ? 'bg-left.png' : 'bg-right.png', from: FEATURES_AT + i * BEAT })),
+    { src: 'bg-right.png', from: FEATURES_AT + BEATS.length * BEAT },
+    { src: 'outro-bg.png', from: OUTRO_AT },
+  ]
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
+      {stages.map((st, idx) => {
+        const nextFrom = stages[idx + 1]?.from ?? LAUNCH_FRAMES + 100
+        if (f < st.from - 2 || f > nextFrom + 16) return null
+        const opacity = idx === 0 ? 1 : fade(f, st.from, st.from + 14)
+        return (
+          <Img
+            key={`${st.src}-${st.from}`}
+            src={staticFile(st.src)}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity }}
+          />
+        )
+      })}
+    </AbsoluteFill>
+  )
+}
 
-/** Scene 7: Confident outro with scannable QR code for https://ovitrif.com/apps/pubkeychain/ and band-free colored blobs. */
+/** Scene 7: Confident outro with scannable QR code for https://ovitrif.com/apps/pubkeychain/. */
 const Outro: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const s = spring({ frame: f, fps, config: { damping: 24, mass: 0.85 } })
   const qrIn = spring({ frame: f - 20, fps, config: { damping: 22, mass: 0.85 } })
-  const bgIn = fade(f, 0, 26)
   return (
     <AbsoluteFill>
-      <OutroBlobs opacity={bgIn} />
       <Center style={{ gap: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 32, opacity: s, transform: `translateY(${(1 - s) * 18}px)` }}>
           <Logo size={116} draw={interpolate(f, [0, 28], [0, 1], { extrapolateRight: 'clamp' })} />
@@ -495,12 +514,12 @@ const Outro: React.FC = () => {
               <path d={QR_PATH} fill="#090a09" />
             </svg>
           </div>
-          <div style={{ fontFamily: mono, fontSize: 20, color: c.muted, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+          <div style={{ fontFamily: mono, fontSize: 20, color: 'rgba(244,244,246,0.78)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
             Scan to download
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 36, fontFamily: mono, fontSize: 20, color: c.dim, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: fade(f, 36, 52), marginTop: 4 }}>
+        <div style={{ display: 'flex', gap: 36, fontFamily: mono, fontSize: 20, color: 'rgba(244,244,246,0.62)', letterSpacing: '0.08em', textTransform: 'uppercase', opacity: fade(f, 36, 52), marginTop: 4 }}>
           <span>macOS</span>
           <span>Linux</span>
           <span>CLI</span>
@@ -543,6 +562,7 @@ const HITS: Hit[] = [
 export const Launch: React.FC = () => (
   <AbsoluteFill style={{ background: c.bg }}>
     <Backdrop />
+    <SceneBackdrops />
     <Sequence from={AT.need} durationInFrames={need}>
       <Need />
     </Sequence>
