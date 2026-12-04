@@ -26,94 +26,133 @@ test.use({
 })
 test.setTimeout(10 * 60_000)
 
-/** A drawn cursor with click ripples and a key-press badge: CDP screencasts show neither. */
+/** Key-press badge overlay: cursor + click ripples are rendered analytically at 4K in Remotion from recorded telemetry. */
 const OVERLAY = `
 (() => {
   const css = document.createElement('style');
   css.textContent = \`
-    #pkc-cursor{position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;will-change:transform;transform:translate3d(-100px,-100px,0);transition:opacity .2s;filter:drop-shadow(0 2px 4px rgba(0,0,0,.55))}
-    .pkc-ripple{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:1.5px solid #00ffaa;z-index:2147483646;pointer-events:none;animation:pkc-r .5s ease-out forwards}
-    @keyframes pkc-r{from{transform:scale(.3);opacity:.85}to{transform:scale(1.45);opacity:0}}
+    * { cursor: none !important; }
     #pkc-keys{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);opacity:0;z-index:2147483647;pointer-events:none;
       font:500 14px/1 'Geist Variable',system-ui;color:#f4f4f5;background:rgba(12,16,15,.92);border:1px solid rgba(0,255,170,.32);
       box-shadow:0 10px 28px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.04) inset;border-radius:10px;padding:9px 14px;letter-spacing:.01em;transition:all .16s ease-out}
     #pkc-keys.on{opacity:1;transform:translateX(-50%)}
   \`;
-  const cur = document.createElement('div');
-  cur.id = 'pkc-cursor';
-  cur.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 2l15 10.5-6.5 1.2 3.9 7.4-2.9 1.5-3.9-7.5L4 20z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/></svg>';
   const keys = document.createElement('div');
   keys.id = 'pkc-keys';
-  const mount = () => { document.head.append(css); document.body.append(cur, keys); };
+  const mount = () => { document.head.append(css); document.body.append(keys); };
   if (document.body) mount(); else addEventListener('DOMContentLoaded', mount);
-  addEventListener('mousemove', (e) => { cur.style.transform = 'translate3d(' + (e.clientX - 3) + 'px,' + (e.clientY - 2) + 'px,0)'; }, true);
-  addEventListener('mousedown', (e) => {
-    const r = document.createElement('div'); r.className = 'pkc-ripple';
-    r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px';
-    document.body.append(r); setTimeout(() => r.remove(), 550);
-  }, true);
   let t;
   window.__pkcKeys = (label) => { keys.textContent = label; keys.classList.add('on'); clearTimeout(t); t = setTimeout(() => keys.classList.remove('on'), 1100); };
-  window.__pkcCursor = (show) => { cur.style.opacity = show ? '1' : '0'; };
+  window.__pkcCursor = () => {};
 })();
 `
 
-type ClipMeta = { width: number; height: number; cssWidth: number; cssHeight: number; duration: number; marks: Record<string, number> }
+type CursorSeg = { t0: number; t1: number; x0: number; y0: number; x1: number; y1: number }
+type ClickEvt = { t: number; x: number; y: number }
+type ClipMeta = {
+  width: number
+  height: number
+  cssWidth: number
+  cssHeight: number
+  duration: number
+  marks: Record<string, number>
+  cursorHidden?: boolean
+  cursor: CursorSeg[]
+  clicks: ClickEvt[]
+}
+
+const nowSec = () => performance.timeOrigin / 1000 + performance.now() / 1000
+const activeRec = new WeakMap<Page, Recorder>()
 
 class Recorder {
   private cdp?: CDPSession
-  private frames: { t: number; file: string }[] = []
+  private frames: { t: number; wallT: number; file: string }[] = []
   private pendingWrites: Promise<void>[] = []
-  private marks: { name: string; t: number }[] = []
+  private marks: { name: string; wallT: number }[] = []
+  private rawCursor: CursorSeg[] = []
+  private rawClicks: ClickEvt[] = []
+  private showCursor = true
   private dir = ''
   private cssSize = { width: 0, height: 0 }
   readonly meta: Record<string, ClipMeta> = {}
   constructor(private page: Page) {}
 
-  async start(name: string) {
+  async start(name: string, showCursor = true) {
     this.dir = path.join(MEDIA, '.frames', name)
     fs.rmSync(this.dir, { recursive: true, force: true })
     fs.mkdirSync(this.dir, { recursive: true })
     this.frames = []
     this.pendingWrites = []
     this.marks = []
+    this.rawCursor = []
+    this.rawClicks = []
+    this.showCursor = showCursor
     const vp = this.page.viewportSize() ?? MAIN
     this.cssSize = { width: vp.width, height: vp.height }
+    const initPos = cursorPos.get(this.page)
+    if (showCursor && initPos) {
+      const t = nowSec()
+      this.rawCursor.push({ t0: t, t1: t, x0: initPos.x, y0: initPos.y, x1: initPos.x, y1: initPos.y })
+    }
+    activeRec.set(this.page, this)
     this.cdp = await this.page.context().newCDPSession(this.page)
     this.cdp.on('Page.screencastFrame', (f) => {
-      // Ack IMMEDIATELY so Chromium never stalls the next compositor frame!
+      // Ack IMMEDIATELY so Chromium never stalls the next compositor frame.
       void this.cdp?.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {})
       const idx = this.frames.length
       const file = path.join(this.dir, `${String(idx).padStart(5, '0')}.jpg`)
-      this.frames.push({ t: f.metadata.timestamp ?? Date.now() / 1000, file })
+      const wallT = nowSec()
+      this.frames.push({ t: f.metadata.timestamp ?? wallT, wallT, file })
       this.pendingWrites.push(fs.promises.writeFile(file, Buffer.from(f.data, 'base64')))
     })
-    // High-quality JPEG (q=96) encodes ~20x faster than 4.2MP PNG so cursor motion stays silky 30fps!
     await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 96, maxWidth: 2880, maxHeight: 1800, everyNthFrame: 1 })
     await this.page.waitForTimeout(350)
   }
 
   mark(name: string) {
-    const t = this.frames.at(-1)?.t ?? Date.now() / 1000
-    this.marks.push({ name, t })
+    this.marks.push({ name, wallT: nowSec() })
   }
 
-  /** Stop and encode a constant-frame-rate 2x Retina clip, holding each frame until the next one. */
+  logCursor(seg: CursorSeg) {
+    if (this.showCursor) this.rawCursor.push(seg)
+  }
+
+  logClick(x: number, y: number) {
+    if (this.showCursor) this.rawClicks.push({ t: nowSec(), x, y })
+  }
+
+  /** Stop and encode a constant-frame-rate 2x Retina clip, mapping telemetry to exact video seconds. */
   async stop(name: string) {
     await this.page.waitForTimeout(550)
+    activeRec.delete(this.page)
     await this.cdp?.send('Page.stopScreencast')
     await this.cdp?.detach()
     await Promise.all(this.pendingWrites)
-    const t0 = this.frames[0]?.t ?? 0
     const durs: number[] = []
+    const cum: number[] = [0]
     const list = this.frames
       .map((f, i) => {
         const next = this.frames[i + 1]?.t ?? f.t + 0.55
         const d = Math.max(next - f.t, 1 / FPS)
         durs.push(d)
+        cum.push(cum[i] + d)
         return `file '${f.file}'\nduration ${d.toFixed(4)}`
       })
       .join('\n')
+    const vidTime = (wallT: number) => {
+      if (!this.frames.length) return 0
+      if (wallT <= this.frames[0].wallT) return 0
+      for (let i = 0; i < this.frames.length - 1; i++) {
+        const a = this.frames[i].wallT
+        const b = this.frames[i + 1].wallT
+        if (wallT <= b) {
+          const frac = b > a ? (wallT - a) / (b - a) : 0
+          return cum[i] + frac * durs[i]
+        }
+      }
+      const last = this.frames.length - 1
+      return cum[last] + Math.max(0, Math.min(durs[last], wallT - this.frames[last].wallT))
+    }
     const listFile = path.join(this.dir, 'list.txt')
     fs.writeFileSync(listFile, `${list}\nfile '${this.frames.at(-1)!.file}'\n`)
     const outFile = path.join(OUT, `${name}.mp4`)
@@ -130,8 +169,10 @@ class Recorder {
       ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,duration', '-of', 'csv=p=0', outFile],
       { encoding: 'utf8' },
     ).trim().split(',')
+    const r3 = (v: number) => Number(v.toFixed(3))
+    const r1 = (v: number) => Number(v.toFixed(1))
     const markMap: Record<string, number> = {}
-    for (const m of this.marks) markMap[m.name] = Number(Math.max(0, m.t - t0).toFixed(2))
+    for (const m of this.marks) markMap[m.name] = Number(vidTime(m.wallT).toFixed(2))
     this.meta[name] = {
       width: Number(probe[0]),
       height: Number(probe[1]),
@@ -139,23 +180,36 @@ class Recorder {
       cssHeight: this.cssSize.height,
       duration: Number(Number(probe[2]).toFixed(2)),
       marks: markMap,
+      ...(this.showCursor ? {} : { cursorHidden: true }),
+      cursor: this.rawCursor.map((s) => ({
+        t0: r3(vidTime(s.t0)),
+        t1: r3(vidTime(s.t1)),
+        x0: r1(s.x0),
+        y0: r1(s.y0),
+        x1: r1(s.x1),
+        y1: r1(s.y1),
+      })),
+      clicks: this.rawClicks.map((c) => ({ t: r3(vidTime(c.t)), x: r1(c.x), y: r1(c.y) })),
     }
   }
 }
 
 const cursorPos = new WeakMap<Page, { x: number; y: number }>()
 
-/** Smooth 30fps cubic-eased cursor glide so mouse motion never teleports or lags between frames. */
+/** Smooth cubic-eased cursor glide: triggers real DOM hovers while logging exact telemetry for 4K Remotion vector rendering. */
 async function glideTo(page: Page, tx: number, ty: number, durationMs = 340) {
   const from = cursorPos.get(page) ?? { x: tx, y: ty }
   const dist = Math.hypot(tx - from.x, ty - from.y)
   if (dist < 2) {
+    const t = nowSec()
     await page.mouse.move(tx, ty)
+    activeRec.get(page)?.logCursor({ t0: t, t1: t, x0: from.x, y0: from.y, x1: tx, y1: ty })
     cursorPos.set(page, { x: tx, y: ty })
     return
   }
-  const ms = Math.max(180, Math.min(480, Math.round(durationMs * Math.min(1.3, Math.max(0.65, dist / 320)))))
+  const ms = Math.max(200, Math.min(480, Math.round(durationMs * Math.min(1.3, Math.max(0.7, dist / 320)))))
   const steps = Math.max(8, Math.round(ms / 24))
+  const startWall = nowSec()
   const start = Date.now()
   for (let i = 1; i <= steps; i++) {
     const u = i / steps
@@ -167,11 +221,15 @@ async function glideTo(page: Page, tx: number, ty: number, durationMs = 340) {
     const wait = targetTime - Date.now()
     if (wait > 2) await page.waitForTimeout(wait)
   }
+  const endWall = nowSec()
+  activeRec.get(page)?.logCursor({ t0: startWall, t1: endWall, x0: from.x, y0: from.y, x1: tx, y1: ty })
   cursorPos.set(page, { x: tx, y: ty })
 }
 
 async function setCursor(page: Page, x: number, y: number) {
+  const t = nowSec()
   await page.mouse.move(x, y)
+  activeRec.get(page)?.logCursor({ t0: t, t1: t, x0: x, y0: y, x1: x, y1: y })
   cursorPos.set(page, { x, y })
 }
 
@@ -187,6 +245,7 @@ async function click(page: Page, target: Locator, pause = 350) {
   await page.waitForTimeout(90)
   const pos = cursorPos.get(page)
   if (pos) {
+    activeRec.get(page)?.logClick(pos.x, pos.y)
     await page.mouse.click(pos.x, pos.y)
   } else {
     await target.click()
@@ -289,7 +348,7 @@ test('capture footage', async ({ page, pkc }) => {
   await page.getByTestId('entry-list').evaluate((el) => (el.scrollTop = 0))
   await click(page, page.getByRole('option', { name: /GitHub/ }), 300)
   await setCursor(page, 1180, 780)
-  await rec.start('04-keyboard')
+  await rec.start('04-keyboard', false)
   rec.mark('overview')
   await hold(page, 1800)
   await key(page, '/', '/', 350)
@@ -393,28 +452,23 @@ test('capture footage', async ({ page, pkc }) => {
   await hold(page, 3400)
   await rec.stop('07-agents')
 
-  // 8. Mini mode: return to All entries with a clean search bar BEFORE resizing.
+  // 8. Mini mode: select the very first entry at the top BEFORE resizing so inline expand has maximum room below.
   await click(page, page.getByTestId('nav-all'), 300)
   if (await page.getByLabel('Clear filter').isVisible()) await page.getByLabel('Clear filter').click()
+  await page.getByTestId('entry-list').evaluate((el) => (el.scrollTop = 0))
+  await page.getByRole('option').first().click()
   await page.setViewportSize(MINI)
-  await page.evaluate(() => (window as unknown as { __pkcCursor: (s: boolean) => void }).__pkcCursor(false))
   await page.getByTestId('entry-list').evaluate((el) => (el.scrollTop = 0))
   await page.locator('body').click({ position: { x: 405, y: 760 } })
   await hold(page, 400)
-  await rec.start('08-mini')
+  await rec.start('08-mini', false)
   rec.mark('list')
-  await hold(page, 1000)
-  await key(page, 'ArrowDown', '↓', 420)
-  await key(page, 'ArrowDown', '↓', 420)
-  await key(page, 'ArrowDown', '↓', 420)
+  await hold(page, 900)
+  // Expand item #2 (Kraken — has 2FA) and item #3 (Revolut), both right near the top with zero bottom clipping.
   await key(page, 'ArrowDown', '↓', 420)
   rec.mark('open1')
   await key(page, 'ArrowRight', '→  open', 2400)
   await key(page, 'ArrowLeft', '←  close', 650)
-  await key(page, 'ArrowDown', '↓', 420)
-  await key(page, 'ArrowDown', '↓', 420)
-  await key(page, 'ArrowDown', '↓', 420)
-  await key(page, 'ArrowDown', '↓', 420)
   await key(page, 'ArrowDown', '↓', 420)
   rec.mark('open2')
   await key(page, 'ArrowRight', '→  open', 2600)

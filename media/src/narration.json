@@ -9,7 +9,7 @@
   "launch-03": "Bring your own KeePass vault. Open in any KeePass client, or stay offline.",
   "launch-04": "Scan your screen to grab 2FA codes, with website icons inside.",
   "launch-05": "Ready in your menu bar — mini mode and a standalone password generator.",
-  "launch-outro": "Pubkeychain. KeePass meets Pubky.",
+  "launch-outro": "Pubkeychain. Get it on GitHub.",
 
   "walk-intro": "Pubkeychain. A quick walkthrough.",
   "walk-ring-0": "Welcome to Pubkeychain.",
@@ -35,5 +35,5 @@
   "walk-agents-1": "Every command and one-time code request lands in the live activity log.",
   "walk-gen-0": "Need a strong password fast? Open the generator from the menu bar without unlocking your vault.",
   "walk-gen-1": "Adjust length and symbols, then copy. The clipboard clears itself after thirty seconds.",
-  "walk-end": "Pubkeychain. KeePass meets Pubky."
+  "walk-end": "Pubkeychain. Get it on GitHub."
 }

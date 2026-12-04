@@ -139,9 +139,9 @@ const Never: React.FC = () => {
 }
 
 const FLASHES: { src: string; from: number; size?: [number, number] }[] = [
-  { src: '01-ring', from: 6.2, size: [680, 800] },
-  { src: '07-agents', from: 4.8 },
-  { src: '05-entry', from: 3.6 },
+  { src: '01-ring', from: 6.4, size: [680, 800] },
+  { src: '07-agents', from: 5.0 },
+  { src: '05-entry', from: 7.2 },
 ]
 
 /** Scene 4: 3 rapid percussion-synced full-window app flashes (1.0x uncropped, zero sliced edges). */
@@ -261,7 +261,7 @@ const BEATS: Beat[] = [
     accent: { Pubky: c.lime },
     body: 'Encrypted end-to-end on your Pubky homeserver, signed in with Pubky Ring. No cloud lock-in.',
     src: '01-ring',
-    from: 4.4,
+    from: 5.5,
     rate: 1.15,
     size: [680, 800],
   },
@@ -273,8 +273,8 @@ const BEATS: Beat[] = [
     accent: { never: c.lime },
     body: 'CLI and MCP inject secrets inside the daemon, redact output, and write every call to the activity log.',
     src: '07-agents',
-    from: 0.05,
-    rate: 1.1,
+    from: 0.1,
+    rate: 0.9,
   },
   {
     id: '03',
@@ -284,7 +284,7 @@ const BEATS: Beat[] = [
     accent: { KeePass: c.lime },
     body: 'Standard KDBX 4 encrypted with Argon2id. Open the same file in any KeePass client, or stay offline anytime.',
     src: '02-import',
-    from: 3.2,
+    from: 3.8,
     rate: 1.2,
     size: [680, 800],
   },
@@ -296,7 +296,7 @@ const BEATS: Beat[] = [
     accent: { '2FA': c.lime },
     body: 'Scan your screen to automatically grab 2FA codes. Website icons travel inside your encrypted vault.',
     src: '06-new-entry',
-    from: 0.8,
+    from: 1.0,
     rate: 1.25,
   },
 ]
@@ -400,7 +400,7 @@ const MenuBarBeat: React.FC = () => {
 
       <div style={{ position: 'absolute', left: 820, top: 96, opacity: Math.min(1, miniIn * 1.4), transform: `translateY(${(1 - miniIn) * 22}px)` }}>
         <AppWindow width={420} height={780} radius={17}>
-          <Clip src="08-mini" from={0.1} rate={1.7} width={420} height={780} source={[420, 780]} />
+          <Clip src="08-mini" from={0.2} rate={1.55} width={420} height={780} source={[420, 780]} />
         </AppWindow>
       </div>
 
@@ -418,7 +418,7 @@ const MenuBarBeat: React.FC = () => {
         }}
       >
         <AppWindow width={380} height={250} radius={17}>
-          <Clip src="09-generator" from={0.2} rate={1.9} width={380} height={250} source={[380, 250]} />
+          <Clip src="09-generator" from={0.2} rate={1.4} width={380} height={250} source={[380, 250]} />
         </AppWindow>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingLeft: 4, opacity: fade(f, 22, 36) }}>
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.09)', paddingTop: 18 }}>
@@ -486,7 +486,7 @@ const Outro: React.FC = () => {
             <Glint a={18} b={64}>Pubkeychain</Glint>
           </div>
         </div>
-        <Words text="KeePass meets Pubky." size={46} weight={600} color={c.text} accent={{ Pubky: c.pubky }} align="center" at={12} stagger={3} tracking={-0.025} />
+        <Words text="Get it on GitHub." size={46} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={12} stagger={3} tracking={-0.025} />
 
         <div
           style={{

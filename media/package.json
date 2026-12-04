@@ -5,9 +5,9 @@
   "scripts": {
     "audio": "uv run audio.py",
     "studio": "remotion studio",
-    "launch": "remotion render Launch out/pubkeychain-launch.mp4",
-    "walkthrough": "remotion render Walkthrough out/pubkeychain-walkthrough.mp4",
-    "hero": "remotion render Hero out/hero --sequence --image-format=png && node hero.mjs",
+    "launch": "node render.mjs Launch out/pubkeychain-launch.mp4",
+    "walkthrough": "node render.mjs Walkthrough out/pubkeychain-walkthrough.mp4",
+    "hero": "remotion render Hero out/hero --scale=1 --sequence --image-format=png && node hero.mjs",
     "social": "node social.mjs"
   },
   "dependencies": {

@@ -27,25 +27,25 @@ const CHAPTERS: Chapter[] = [
       {
         src: '01-ring',
         from: 0,
-        to: 11.2,
+        to: 14.5,
         rate: 1.4,
         size: [680, 800],
         caps: [
           [0.05, 'Welcome to Pubkeychain', 'A KeePass vault your agents can use, without ever reading it.', 'walk-ring-0'],
-          [2.2, 'Choose where your vault syncs', 'Your Pubky homeserver, or strictly this device.', 'walk-ring-1'],
-          [4.9, 'Sign in with Pubky Ring', 'Scan the QR code so this machine never holds your identity key.', 'walk-ring-2'],
+          [2.7, 'Choose where your vault syncs', 'Your Pubky homeserver, or strictly this device.', 'walk-ring-1'],
+          [5.9, 'Sign in with Pubky Ring', 'Scan the QR code so this machine never holds your identity key.', 'walk-ring-2'],
         ],
       },
       {
         src: '02-import',
-        from: 1.3,
-        to: 10.6,
+        from: 1.5,
+        to: 13.0,
         rate: 1.35,
         size: [680, 800],
         caps: [
-          [1.4, 'Or stay strictly offline', 'This device only skips Pubky setup altogether.', 'walk-import-0'],
-          [3.3, 'Import an existing KeePass file', 'Standard .kdbx format, compatible with KeePassXC and Strongbox.', 'walk-import-1'],
-          [5.2, 'Unlock with your master password', 'Your entries and icons come straight in.', 'walk-import-2'],
+          [1.6, 'Or stay strictly offline', 'This device only skips Pubky setup altogether.', 'walk-import-0'],
+          [3.9, 'Import an existing KeePass file', 'Standard .kdbx format, compatible with KeePassXC and Strongbox.', 'walk-import-1'],
+          [6.4, 'Unlock with your master password', 'Your entries and icons come straight in.', 'walk-import-2'],
         ],
       },
     ],
@@ -55,21 +55,21 @@ const CHAPTERS: Chapter[] = [
     shots: [
       {
         src: '03-icons',
-        from: 9.2,
-        to: 19.5,
+        from: 18.8,
+        to: 30.8,
         rate: 1.3,
-        caps: [[9.4, 'Website icons for every entry', 'Fetched in one click and stored inside your encrypted vault.', 'walk-icons-0']],
+        caps: [[19.0, 'Website icons for every entry', 'Fetched in one click and stored inside your encrypted vault.', 'walk-icons-0']],
       },
       {
         src: '05-entry',
-        from: 0.2,
-        to: 11.4,
-        rate: 1.25,
+        from: 0.4,
+        to: 21.5,
+        rate: 1.35,
         caps: [
-          [0.3, 'Jump to any account with ⌘F', 'Filter across titles, usernames, and groups instantly.', 'walk-entry-0'],
-          [1.75, 'Passwords stay hidden until you ask', 'Reveal only the field you need.', 'walk-entry-1'],
-          [3.4, 'Live two-factor codes', 'Countdown ring ticks in real time and rolls over automatically.', 'walk-entry-2'],
-          [6.8, 'Per-entry agent policies', 'See allowed commands, hosts, and ready-to-copy CLI commands.', 'walk-entry-3'],
+          [0.5, 'Jump to any account with ⌘F', 'Filter across titles, usernames, and groups instantly.', 'walk-entry-0'],
+          [3.4, 'Passwords stay hidden until you ask', 'Reveal only the field you need.', 'walk-entry-1'],
+          [6.8, 'Live two-factor codes', 'Countdown ring ticks in real time and rolls over automatically.', 'walk-entry-2'],
+          [13.5, 'Per-entry agent policies', 'See allowed commands, hosts, and ready-to-copy CLI commands.', 'walk-entry-3'],
         ],
       },
     ],
@@ -79,20 +79,20 @@ const CHAPTERS: Chapter[] = [
     shots: [
       {
         src: '04-keyboard',
-        from: 0.3,
-        to: 11.2,
-        rate: 1.25,
+        from: 0.4,
+        to: 18.5,
+        rate: 1.35,
         caps: [
-          [0.4, 'Press / to search', 'Filter the entire vault without leaving the keyboard.', 'walk-keys-0'],
-          [2.4, 'Arrow keys to move', 'Step through results in real time.', 'walk-keys-1'],
-          [4.8, '⌘C   ⌘B   ⌘T', 'Copy password, username, or 2FA code with 30 s auto-clear.', 'walk-keys-2'],
+          [0.5, 'Press / to search', 'Filter the entire vault without leaving the keyboard.', 'walk-keys-0'],
+          [4.9, 'Arrow keys to move', 'Step through results in real time.', 'walk-keys-1'],
+          [9.7, '⌘C   ⌘B   ⌘T', 'Copy password, username, or 2FA code with 30 s auto-clear.', 'walk-keys-2'],
         ],
       },
       {
         src: '08-mini',
-        from: 0.1,
-        to: 11.4,
-        rate: 1.35,
+        from: 0.2,
+        to: 10.4,
+        rate: 1.25,
         size: [420, 780],
         menuBar: true,
         caps: [[0.3, 'Mini mode from the menu bar', 'Press F or click the menu bar icon. → expands inline, ← folds it back.', 'walk-mini-0']],
@@ -105,13 +105,13 @@ const CHAPTERS: Chapter[] = [
       {
         src: '06-new-entry',
         from: 0.2,
-        to: 22.8,
+        to: 23.0,
         rate: 1.65,
         caps: [
           [0.3, 'Drop an uncropped QR screenshot', 'Drag or paste straight onto the one-time code field.', 'walk-new-0'],
-          [2.4, 'Auto-filled in one step', 'Title, username, and 2FA secret populate automatically.', 'walk-new-1'],
-          [3.8, 'Generate a strong password', 'Pick length and symbols right inside the editor.', 'walk-new-2'],
-          [7.3, 'Pick and tint an icon, then save', 'Search the gallery or fetch the website icon automatically.', 'walk-new-3'],
+          [2.6, 'Auto-filled in one step', 'Title, username, and 2FA secret populate automatically.', 'walk-new-1'],
+          [4.0, 'Generate a strong password', 'Pick length and symbols right inside the editor.', 'walk-new-2'],
+          [7.5, 'Pick and tint an icon, then save', 'Search the gallery or fetch the website icon automatically.', 'walk-new-3'],
         ],
       },
     ],
@@ -121,8 +121,8 @@ const CHAPTERS: Chapter[] = [
     shots: [
       {
         src: '07-agents',
-        from: 0.05,
-        to: 6.5,
+        from: 0.1,
+        to: 5.85,
         rate: 0.85,
         caps: [
           [0.2, 'Brokered access via CLI or MCP', 'Agents run commands and API calls without ever reading raw secrets.', 'walk-agents-0'],
@@ -136,14 +136,14 @@ const CHAPTERS: Chapter[] = [
     shots: [
       {
         src: '09-generator',
-        from: 0.05,
-        to: 10.1,
+        from: 0.15,
+        to: 8.45,
         rate: 1.2,
         size: [380, 250],
         menuBar: true,
         caps: [
-          [0.15, 'Password generator in the menu bar', 'Open straight from the tray without unlocking your vault.', 'walk-gen-0'],
-          [2.7, 'Length, symbols, and auto-clear copy', 'Copied passwords clear from your clipboard after 30 seconds.', 'walk-gen-1'],
+          [0.25, 'Password generator in the menu bar', 'Open straight from the tray without unlocking your vault.', 'walk-gen-0'],
+          [3.0, 'Length, symbols, and auto-clear copy', 'Copied passwords clear from your clipboard after 30 seconds.', 'walk-gen-1'],
         ],
       },
     ],
@@ -443,10 +443,10 @@ const End: React.FC = () => {
           <Glint a={16} b={60}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words text="KeePass meets Pubky." size={44} weight={600} color={c.text} accent={{ Pubky: c.pubky }} align="center" at={14} stagger={3} tracking={-0.025} />
-      <div style={{ fontFamily: mono, fontSize: 28, color: c.text, marginTop: 10, opacity: fade(f, 26, 40) }}>ovitrif.com/apps/pubkeychain</div>
+      <Words text="Get it on GitHub." size={44} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={14} stagger={3} tracking={-0.025} />
+      <div style={{ fontFamily: mono, fontSize: 28, color: c.text, marginTop: 10, opacity: fade(f, 26, 40) }}>github.com/ovitrif/pubkeychain</div>
       <div style={{ display: 'flex', gap: 34, fontFamily: mono, fontSize: 19, color: c.dim, letterSpacing: '0.06em', textTransform: 'uppercase', opacity: fade(f, 36, 50) }}>
-        <span>github.com/ovitrif/pubkeychain</span>
+        <span>ovitrif.com/apps/pubkeychain</span>
         <span>macOS</span>
         <span>Linux</span>
         <span>CLI</span>

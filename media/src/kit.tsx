@@ -10,7 +10,23 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion'
+import footageMeta from './footage-meta.json'
 import { c, mono, sans } from './theme'
+
+type CursorSeg = { t0: number; t1: number; x0: number; y0: number; x1: number; y1: number }
+type ClickEvt = { t: number; x: number; y: number }
+type FootageEntry = {
+  width: number
+  height: number
+  cssWidth: number
+  cssHeight: number
+  duration: number
+  marks: Record<string, number>
+  cursorHidden?: boolean
+  cursor?: CursorSeg[]
+  clicks?: ClickEvt[]
+}
+const FOOTAGE = footageMeta as Record<string, FootageEntry>
 
 export const ease = Easing.bezier(0.16, 1, 0.3, 1)
 export const easeInOut = Easing.bezier(0.65, 0, 0.35, 1)
@@ -57,6 +73,7 @@ export const Logo: React.FC<{ size: number; draw?: number; plate?: boolean; glow
 }) => {
   const uid = React.useId().replace(/:/g, '')
   const maskId = `v-weave-${uid}`
+  const clipId = `v-clip-${uid}`
   const bgId = `v-bg-${uid}`
   const rimId = `v-rim-${uid}`
   const trId = `v-tr-${uid}`
@@ -106,6 +123,9 @@ export const Logo: React.FC<{ size: number; draw?: number; plate?: boolean; glow
               <stop offset="86%" stopColor="#00ffaa" stopOpacity="0.42" />
               <stop offset="100%" stopColor="#d8ff5c" stopOpacity="0.52" />
             </linearGradient>
+            <clipPath id={clipId}>
+              <rect x="4" y="4" width="504" height="504" rx="116" />
+            </clipPath>
           </>
         )}
         <linearGradient id={mintId} gradientUnits="userSpaceOnUse" x1="-160" y1="-160" x2="170" y2="120">
@@ -126,10 +146,12 @@ export const Logo: React.FC<{ size: number; draw?: number; plate?: boolean; glow
       </defs>
       {plate && (
         <g>
-          <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${bgId})`} />
-          <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${trId})`} />
-          <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${blId})`} />
-          <ellipse cx="256" cy="40" rx="310" ry="140" fill={`url(#${domeId})`} />
+          <g clipPath={`url(#${clipId})`}>
+            <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${bgId})`} />
+            <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${trId})`} />
+            <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${blId})`} />
+            <ellipse cx="256" cy="40" rx="310" ry="140" fill={`url(#${domeId})`} />
+          </g>
           <rect x="4" y="4" width="504" height="504" rx="116" stroke={`url(#${rimId})`} strokeWidth="8" />
         </g>
       )}
@@ -339,6 +361,82 @@ export const Lights: React.FC<{ k: number; cy: number }> = ({ k, cy }) => (
   </div>
 )
 
+/** Analytically interpolated 4K vector cursor + click ripples from recorded clip telemetry (zero lag at any playback rate). */
+const VectorCursor: React.FC<{ src: string; t: number; scale: number }> = ({ src, t, scale }) => {
+  const meta = FOOTAGE[src]
+  if (!meta || meta.cursorHidden || !meta.cursor?.length) return null
+
+  let cx = meta.cursor[0].x0
+  let cy = meta.cursor[0].y0
+  for (const seg of meta.cursor) {
+    if (t < seg.t0) break
+    if (t >= seg.t1 || seg.t1 <= seg.t0) {
+      cx = seg.x1
+      cy = seg.y1
+    } else {
+      const u = (t - seg.t0) / (seg.t1 - seg.t0)
+      const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2
+      cx = seg.x0 + (seg.x1 - seg.x0) * e
+      cy = seg.y0 + (seg.y1 - seg.y0) * e
+      break
+    }
+  }
+
+  const clicks = (meta.clicks ?? []).filter((cl) => t >= cl.t && t <= cl.t + 0.5)
+  const pressing = (meta.clicks ?? []).some((cl) => t >= cl.t && t <= cl.t + 0.09)
+  const size = 23 * scale
+
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 20 }}>
+      {clicks.map((cl) => {
+        const u = Math.min(1, Math.max(0, (t - cl.t) / 0.5))
+        const easeOut = 1 - Math.pow(1 - u, 3)
+        const rSize = 32 * scale
+        const sc = 0.32 + easeOut * 1.18
+        const op = (1 - easeOut) * 0.88
+        return (
+          <div
+            key={cl.t}
+            style={{
+              position: 'absolute',
+              left: cl.x * scale - rSize / 2,
+              top: cl.y * scale - rSize / 2,
+              width: rSize,
+              height: rSize,
+              borderRadius: '50%',
+              border: `${Math.max(1.2, 1.6 * scale)}px solid #00ffaa`,
+              transform: `scale(${sc})`,
+              opacity: op,
+            }}
+          />
+        )
+      })}
+      <div
+        style={{
+          position: 'absolute',
+          left: (cx - 3.2) * scale,
+          top: (cy - 2.2) * scale,
+          width: size,
+          height: size,
+          transform: pressing ? 'scale(0.88)' : 'scale(1)',
+          transformOrigin: `${3.2 * scale}px ${2.2 * scale}px`,
+          filter: `drop-shadow(0 ${2 * scale}px ${4 * scale}px rgba(0,0,0,0.58))`,
+        }}
+      >
+        <svg viewBox="0 0 24 24" width={size} height={size}>
+          <path
+            d="M4 2l15 10.5-6.5 1.2 3.9 7.4-2.9 1.5-3.9-7.5L4 20z"
+            fill="#ffffff"
+            stroke="#101413"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+    </div>
+  )
+}
+
 /** A recorded clip, played from `from` seconds at `rate`, with an optional camera over `keys`. */
 export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, height, source }) => {
   const f = useCurrentFrame()
@@ -357,6 +455,8 @@ export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, he
   const s = at(1)
   const tx = Math.max(0, Math.min(width * s - width, at(2) * width * s - width / 2))
   const ty = Math.max(0, Math.min(height * s - height, at(3) * height * s - height / 2))
+  const cssW = source?.[0] ?? FOOTAGE[src]?.cssWidth ?? 1280
+  const uiScale = width / cssW
   return (
     <div style={{ width, height, overflow: 'hidden', position: 'relative', background: c.bg }}>
       <div style={{ position: 'absolute', inset: 0, transformOrigin: '0 0', transform: `translate(${-tx}px, ${-ty}px) scale(${s})` }}>
@@ -367,6 +467,7 @@ export const Clip: React.FC<ClipProps> = ({ src, from, rate = 1, keys, width, he
           muted
           style={{ width, height, objectFit: 'contain' }}
         />
+        <VectorCursor src={src} t={t} scale={uiScale} />
       </div>
       {source && <Lights k={width / source[0]} cy={src === '09-generator' ? 24 : 25.25} />}
     </div>
