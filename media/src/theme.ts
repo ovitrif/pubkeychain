@@ -11,8 +11,8 @@ export const c = {
   panel: '#101210',
   lime: '#c8ff00',
   limeDeep: '#7fae00',
-  text: '#f4f4f5',
-  muted: '#9a9f92',
-  dim: '#5b5f55',
+  text: '#ffffff',
+  muted: 'rgba(255,255,255,0.74)',
+  dim: 'rgba(255,255,255,0.52)',
   line: 'rgba(255,255,255,0.09)',
 }
