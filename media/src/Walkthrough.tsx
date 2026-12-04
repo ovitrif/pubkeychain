@@ -431,22 +431,61 @@ const Intro: React.FC = () => {
   )
 }
 
+const QR_SIZE = 29
+const QR_PATH =
+  'M0,0h7v1h-7zM9,0h1v1h-1zM11,0h1v1h-1zM13,0h4v1h-4zM19,0h1v1h-1zM22,0h7v1h-7zM0,1h1v1h-1zM6,1h1v1h-1zM8,1h3v1h-3zM12,1h1v1h-1zM14,1h2v1h-2zM17,1h1v1h-1zM19,1h1v1h-1zM22,1h1v1h-1zM28,1h1v1h-1zM0,2h1v1h-1zM2,2h3v1h-3zM6,2h1v1h-1zM9,2h2v1h-2zM15,2h1v1h-1zM18,2h1v1h-1zM20,2h1v1h-1zM22,2h1v1h-1zM24,2h3v1h-3zM28,2h1v1h-1zM0,3h1v1h-1zM2,3h3v1h-3zM6,3h1v1h-1zM13,3h1v1h-1zM18,3h3v1h-3zM22,3h1v1h-1zM24,3h3v1h-3zM28,3h1v1h-1zM0,4h1v1h-1zM2,4h3v1h-3zM6,4h1v1h-1zM8,4h2v1h-2zM13,4h3v1h-3zM19,4h1v1h-1zM22,4h1v1h-1zM24,4h3v1h-3zM28,4h1v1h-1zM0,5h1v1h-1zM6,5h1v1h-1zM9,5h4v1h-4zM14,5h3v1h-3zM19,5h2v1h-2zM22,5h1v1h-1zM28,5h1v1h-1zM0,6h7v1h-7zM8,6h1v1h-1zM10,6h1v1h-1zM12,6h1v1h-1zM14,6h1v1h-1zM16,6h1v1h-1zM18,6h1v1h-1zM20,6h1v1h-1zM22,6h7v1h-7zM10,7h1v1h-1zM15,7h1v1h-1zM17,7h3v1h-3zM0,8h1v1h-1zM2,8h1v1h-1zM4,8h1v1h-1zM6,8h1v1h-1zM9,8h1v1h-1zM15,8h4v1h-4zM20,8h1v1h-1zM24,8h1v1h-1zM27,8h1v1h-1zM0,9h1v1h-1zM2,9h3v1h-3zM7,9h2v1h-2zM10,9h4v1h-4zM16,9h1v1h-1zM20,9h1v1h-1zM22,9h1v1h-1zM25,9h1v1h-1zM28,9h1v1h-1zM0,10h2v1h-2zM3,10h2v1h-2zM6,10h1v1h-1zM9,10h3v1h-3zM14,10h1v1h-1zM17,10h1v1h-1zM22,10h1v1h-1zM24,10h1v1h-1zM26,10h3v1h-3zM0,11h1v1h-1zM4,11h1v1h-1zM8,11h1v1h-1zM11,11h5v1h-5zM17,11h2v1h-2zM20,11h3v1h-3zM27,11h1v1h-1zM0,12h1v1h-1zM2,12h1v1h-1zM6,12h2v1h-2zM9,12h2v1h-2zM12,12h1v1h-1zM14,12h1v1h-1zM16,12h2v1h-2zM19,12h5v1h-5zM25,12h1v1h-1zM27,12h2v1h-2zM0,13h2v1h-2zM3,13h1v1h-1zM7,13h1v1h-1zM14,13h1v1h-1zM16,13h3v1h-3zM21,13h2v1h-2zM25,13h1v1h-1zM28,13h1v1h-1zM5,14h2v1h-2zM8,14h1v1h-1zM13,14h1v1h-1zM16,14h1v1h-1zM18,14h1v1h-1zM23,14h3v1h-3zM27,14h2v1h-2zM0,15h3v1h-3zM5,15h1v1h-1zM7,15h1v1h-1zM15,15h1v1h-1zM17,15h1v1h-1zM19,15h2v1h-2zM23,15h3v1h-3zM27,15h1v1h-1zM2,16h3v1h-3zM6,16h1v1h-1zM8,16h5v1h-5zM15,16h3v1h-3zM19,16h4v1h-4zM25,16h1v1h-1zM27,16h2v1h-2zM1,17h1v1h-1zM3,17h3v1h-3zM7,17h3v1h-3zM13,17h1v1h-1zM16,17h3v1h-3zM20,17h3v1h-3zM25,17h2v1h-2zM28,17h1v1h-1zM0,18h1v1h-1zM2,18h1v1h-1zM6,18h1v1h-1zM9,18h1v1h-1zM11,18h2v1h-2zM14,18h1v1h-1zM21,18h2v1h-2zM27,18h2v1h-2zM1,19h5v1h-5zM7,19h1v1h-1zM9,19h1v1h-1zM11,19h1v1h-1zM13,19h2v1h-2zM17,19h2v1h-2zM20,19h3v1h-3zM25,19h1v1h-1zM27,19h1v1h-1zM0,20h1v1h-1zM6,20h1v1h-1zM8,20h1v1h-1zM10,20h1v1h-1zM12,20h1v1h-1zM14,20h1v1h-1zM16,20h2v1h-2zM19,20h6v1h-6zM8,21h1v1h-1zM10,21h3v1h-3zM14,21h1v1h-1zM16,21h2v1h-2zM19,21h2v1h-2zM24,21h1v1h-1zM26,21h3v1h-3zM0,22h7v1h-7zM9,22h5v1h-5zM17,22h4v1h-4zM22,22h1v1h-1zM24,22h2v1h-2zM27,22h2v1h-2zM0,23h1v1h-1zM6,23h1v1h-1zM9,23h1v1h-1zM12,23h1v1h-1zM15,23h1v1h-1zM17,23h1v1h-1zM20,23h1v1h-1zM24,23h2v1h-2zM0,24h1v1h-1zM2,24h3v1h-3zM6,24h1v1h-1zM8,24h1v1h-1zM10,24h1v1h-1zM15,24h1v1h-1zM17,24h1v1h-1zM20,24h5v1h-5zM27,24h2v1h-2zM0,25h1v1h-1zM2,25h3v1h-3zM6,25h1v1h-1zM9,25h1v1h-1zM11,25h1v1h-1zM13,25h1v1h-1zM16,25h1v1h-1zM20,25h2v1h-2zM24,25h1v1h-1zM26,25h3v1h-3zM0,26h1v1h-1zM2,26h3v1h-3zM6,26h1v1h-1zM8,26h1v1h-1zM11,26h2v1h-2zM14,26h1v1h-1zM17,26h2v1h-2zM20,26h1v1h-1zM23,26h3v1h-3zM28,26h1v1h-1zM0,27h1v1h-1zM6,27h1v1h-1zM11,27h2v1h-2zM15,27h6v1h-6zM22,27h1v1h-1zM24,27h1v1h-1zM27,27h1v1h-1zM0,28h7v1h-7zM8,28h2v1h-2zM16,28h2v1h-2zM19,28h2v1h-2zM23,28h1v1h-1zM27,28h2v1h-2z'
+
 const End: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const s = spring({ frame: f, fps, config: { damping: 24, mass: 0.85 } })
+  const qrIn = spring({ frame: f - 20, fps, config: { damping: 22, mass: 0.85 } })
   return (
-    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 30 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 30, opacity: s, transform: `translateY(${(1 - s) * 16}px)` }}>
-        <Logo size={114} draw={interpolate(f, [0, 28], [0, 1], { extrapolateRight: 'clamp' })} />
-        <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 108, letterSpacing: '-0.045em', lineHeight: 1 }}>
-          <Glint a={16} b={60}>Pubkeychain</Glint>
+    <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 28 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 32, opacity: s, transform: `translateY(${(1 - s) * 18}px)` }}>
+        <Logo size={116} draw={interpolate(f, [0, 28], [0, 1], { extrapolateRight: 'clamp' })} />
+        <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 118, letterSpacing: '-0.045em', lineHeight: 1 }}>
+          <Glint a={18} b={64}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words text="Get it on GitHub." size={44} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={14} stagger={3} tracking={-0.025} />
-      <div style={{ fontFamily: mono, fontSize: 28, color: c.text, marginTop: 10, opacity: fade(f, 26, 40) }}>github.com/ovitrif/pubkeychain</div>
-      <div style={{ display: 'flex', gap: 34, fontFamily: mono, fontSize: 19, color: c.dim, letterSpacing: '0.06em', textTransform: 'uppercase', opacity: fade(f, 36, 50) }}>
-        <span>ovitrif.com/apps/pubkeychain</span>
+      <Words text="Get it on GitHub." size={46} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={12} stagger={3} tracking={-0.025} />
+
+      <div
+        style={{
+          marginTop: 12,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 14,
+          opacity: qrIn,
+          transform: `translateY(${(1 - qrIn) * 18}px) scale(${0.94 + qrIn * 0.06})`,
+        }}
+      >
+        <div
+          style={{
+            padding: 18,
+            borderRadius: 24,
+            background: '#ffffff',
+            boxShadow: '0 0 0 1px rgba(0,255,170,0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <svg width="212" height="212" viewBox={`0 0 ${QR_SIZE} ${QR_SIZE}`} shapeRendering="crispEdges">
+            <path d={QR_PATH} fill="#090a09" />
+          </svg>
+        </div>
+        <div style={{ fontFamily: mono, fontSize: 24, color: 'rgba(255,255,255,0.92)', letterSpacing: '0.01em' }}>
+          ovitrif.com/apps/pubkeychain
+        </div>
+        <div style={{ fontFamily: mono, fontSize: 16, color: 'rgba(255,255,255,0.62)', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: -6 }}>
+          Scan to open website
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 36, fontFamily: mono, fontSize: 20, color: 'rgba(244,244,246,0.62)', letterSpacing: '0.08em', textTransform: 'uppercase', opacity: fade(f, 36, 52), marginTop: 4 }}>
+        <span>github.com/ovitrif/pubkeychain</span>
         <span>macOS</span>
         <span>Linux</span>
         <span>CLI</span>
