@@ -6,13 +6,13 @@ import { api } from '@/lib/api'
 export const ICON_PX = 128
 
 export const TINTS = [
-  { name: 'Lime', value: '#c8ff00' },
-  { name: 'Teal', value: '#3ee6c1' },
+  { name: 'Emerald', value: '#00ffaa' },
   { name: 'Sky', value: '#5cc8ff' },
   { name: 'Violet', value: '#a78bfa' },
   { name: 'Rose', value: '#fb7185' },
   { name: 'Amber', value: '#fbbf24' },
   { name: 'Silver', value: '#d4d4d8' },
+  { name: 'Lime', value: '#c8ff00' },
 ]
 
 function loadImage(src: string) {

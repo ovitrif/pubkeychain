@@ -46,43 +46,139 @@ export const Backdrop: React.FC<{ glow?: number; grid?: number }> = ({ grid = 0 
   )
 }
 
-/** The app's key mark; `draw` runs the strokes from 0 to 1. */
+const PUBKY_CROWN =
+  'M 0.1 84.7 l 80.5 17.1 15.8-74.5 73.8 44.2 L 224.9 0 l 55.2 71.5 70.3-44.2 19.4 74.5 81.6-17.1 -74.5 121.5 c -40.5-35.3 -93.5-56.6 -151.4-56.6 -57.8 0 -110.7 21.3 -151.2 56.4 Z'
+
+/** The Pubkeychain F4 crown-key mark (Liquid Glass tile when `plate`, pure glyph for menu bar). */
 export const Logo: React.FC<{ size: number; draw?: number; plate?: boolean; glow?: number }> = ({
   size,
   draw = 1,
   plate = true,
-  glow = 0,
 }) => {
-  const ring = 2 * Math.PI * 11
+  const uid = React.useId().replace(/:/g, '')
+  const maskId = `v-weave-${uid}`
+  const bgId = `v-bg-${uid}`
+  const rimId = `v-rim-${uid}`
+  const trId = `v-tr-${uid}`
+  const blId = `v-bl-${uid}`
+  const domeId = `v-dome-${uid}`
+  const mintId = `v-mint-${uid}`
+  const underId = `v-under-${uid}`
+  const p = Math.max(0, Math.min(1, draw))
+  const crownO = Math.max(0, Math.min(1, (p - 0.35) / 0.55))
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox={plate ? '0 0 512 512' : '52 56 408 408'}
+      fill="none"
       style={{ overflow: 'visible' }}
     >
-      {plate && <rect width="64" height="64" rx="14" fill="#141a0c" stroke="rgba(200,255,0,0.25)" strokeWidth="0.75" />}
-      <circle
-        cx="24"
-        cy="32"
-        r="11"
-        fill="none"
-        stroke={c.lime}
-        strokeWidth="6"
-        strokeDasharray={ring}
-        strokeDashoffset={ring * (1 - Math.min(1, draw * 1.6))}
-        transform="rotate(180 24 32)"
-      />
-      <path
-        d="M35 32h20M47 32v9M53 32v6"
-        stroke={c.lime}
-        strokeWidth="6"
-        strokeLinecap="round"
-        fill="none"
-        pathLength={1}
-        strokeDasharray={1}
-        strokeDashoffset={1 - Math.max(0, Math.min(1, (draw - 0.35) / 0.65))}
-      />
+      <defs>
+        {plate && (
+          <>
+            <linearGradient id={bgId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+              <stop offset="0%" stopColor="#19282c" />
+              <stop offset="48%" stopColor="#0f1719" />
+              <stop offset="100%" stopColor="#070c0e" />
+            </linearGradient>
+            <radialGradient id={trId} gradientUnits="userSpaceOnUse" cx="400" cy="112" r="320">
+              <stop offset="0%" stopColor="#00ffaa" stopOpacity="0.24" />
+              <stop offset="55%" stopColor="#00d896" stopOpacity="0.06" />
+              <stop offset="100%" stopColor="#00ffaa" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id={blId} gradientUnits="userSpaceOnUse" cx="102" cy="420" r="290">
+              <stop offset="0%" stopColor="#c8ff00" stopOpacity="0.14" />
+              <stop offset="55%" stopColor="#c8ff00" stopOpacity="0.03" />
+              <stop offset="100%" stopColor="#c8ff00" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id={domeId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="260">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.18" />
+              <stop offset="40%" stopColor="#b8ffe8" stopOpacity="0.04" />
+              <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id={rimId} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.72" />
+              <stop offset="16%" stopColor="#7dffcf" stopOpacity="0.48" />
+              <stop offset="40%" stopColor="#ffffff" stopOpacity="0.09" />
+              <stop offset="68%" stopColor="#ffffff" stopOpacity="0.08" />
+              <stop offset="86%" stopColor="#00ffaa" stopOpacity="0.42" />
+              <stop offset="100%" stopColor="#d8ff5c" stopOpacity="0.52" />
+            </linearGradient>
+          </>
+        )}
+        <linearGradient id={mintId} gradientUnits="userSpaceOnUse" x1="-160" y1="-160" x2="170" y2="120">
+          <stop offset="0%" stopColor="#58ffc7" />
+          <stop offset="45%" stopColor="#00ffaa" />
+          <stop offset="100%" stopColor="#00cf91" />
+        </linearGradient>
+        <linearGradient id={underId} gradientUnits="userSpaceOnUse" x1="-160" y1="0" x2="-10" y2="-20">
+          <stop offset="0%" stopColor="#3effbe" />
+          <stop offset="48%" stopColor="#00f2a2" />
+          <stop offset="78%" stopColor="#00c482" />
+          <stop offset="100%" stopColor="#007d54" />
+        </linearGradient>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x="-280" y="-280" width="560" height="560">
+          <rect x="-280" y="-280" width="560" height="560" fill="white" />
+          <path d="M -22 30 C -4 6 14 -8 44 -8 H 164" stroke="black" strokeWidth={plate ? 94 : 108} strokeLinecap="round" fill="none" />
+        </mask>
+      </defs>
+      {plate && (
+        <g>
+          <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${bgId})`} />
+          <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${trId})`} />
+          <rect x="4" y="4" width="504" height="504" rx="116" fill={`url(#${blId})`} />
+          <ellipse cx="256" cy="40" rx="310" ry="140" fill={`url(#${domeId})`} />
+          <rect x="4" y="4" width="504" height="504" rx="116" stroke={`url(#${rimId})`} strokeWidth="8" />
+        </g>
+      )}
+      <g transform={plate ? 'translate(256, 304) scale(0.94)' : 'translate(256, 312) scale(0.98)'}>
+        <path
+          d="M -156 2 A 70 70 0 0 1 -22 -26 C -10 -12 -4 0 2 14"
+          stroke={plate ? `url(#${underId})` : '#ffffff'}
+          strokeWidth={plate ? 48 : 50}
+          strokeLinecap="round"
+          fill="none"
+          mask={`url(#${maskId})`}
+          pathLength={1}
+          strokeDasharray={1}
+          strokeDashoffset={1 - Math.min(1, p * 1.4)}
+        />
+        <path
+          d="M -156 2 A 70 70 0 0 0 -22 30 C -4 6 14 -8 44 -8 H 164"
+          stroke={plate ? `url(#${mintId})` : '#ffffff'}
+          strokeWidth={plate ? 48 : 50}
+          strokeLinecap="butt"
+          strokeLinejoin="round"
+          fill="none"
+          pathLength={1}
+          strokeDasharray={1}
+          strokeDashoffset={1 - p}
+        />
+        <circle cx="164" cy="-8" r={plate ? 24 : 25} fill={plate ? `url(#${mintId})` : '#ffffff'} opacity={p > 0.85 ? 1 : 0} />
+        <path
+          d="M 96 -8 V 58"
+          stroke={plate ? `url(#${mintId})` : '#ffffff'}
+          strokeWidth="44"
+          strokeLinecap="round"
+          pathLength={1}
+          strokeDasharray={1}
+          strokeDashoffset={1 - Math.max(0, Math.min(1, (p - 0.55) / 0.45))}
+        />
+        <path
+          d="M 154 -8 V 40"
+          stroke={plate ? `url(#${mintId})` : '#ffffff'}
+          strokeWidth="44"
+          strokeLinecap="round"
+          pathLength={1}
+          strokeDasharray={1}
+          strokeDashoffset={1 - Math.max(0, Math.min(1, (p - 0.65) / 0.35))}
+        />
+        <g transform="translate(-86, -12) scale(0.52) translate(-225.5, -378.5)" opacity={crownO}>
+          <path d={PUBKY_CROWN} fill={plate ? `url(#${mintId})` : '#ffffff'} />
+        </g>
+      </g>
     </svg>
   )
 }
@@ -210,8 +306,8 @@ export const Chip: React.FC<{ children: React.ReactNode; style?: React.CSSProper
       padding: '16px 30px',
       borderRadius: 999,
       color: hot ? c.lime : c.text,
-      background: hot ? '#171d0f' : '#141613',
-      border: `1px solid ${hot ? 'rgba(200,255,0,0.5)' : 'rgba(255,255,255,0.14)'}`,
+      background: hot ? '#0d1c17' : '#111615',
+      border: `1px solid ${hot ? 'rgba(0,255,170,0.5)' : 'rgba(255,255,255,0.14)'}`,
       whiteSpace: 'nowrap',
       ...style,
     }}
@@ -335,17 +431,16 @@ export const MacMenuBar: React.FC = () => (
     <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 16, fontVariantNumeric: 'tabular-nums', color: 'rgba(244,244,245,0.68)' }}>
       <div
         style={{
-          width: 32,
-          height: 24,
-          borderRadius: 6,
-          background: 'rgba(200,255,0,0.14)',
-          border: '1px solid rgba(200,255,0,0.28)',
+          width: 30,
+          height: 22,
+          borderRadius: 5,
+          background: 'rgba(255,255,255,0.12)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <Logo size={16} plate={false} />
+        <Logo size={18} plate={false} />
       </div>
       <span>Thu 18:04</span>
     </div>

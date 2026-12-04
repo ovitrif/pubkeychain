@@ -33,7 +33,7 @@
     --color-secondary: var(--secondary);
     --color-primary-foreground: var(--primary-foreground);
     --color-primary: var(--primary);
-    /* Lime as text: use text-primary-ink, which deepens on the light theme; text-primary stays for fills. */
+    /* Brand accent as text: use text-primary-ink, which deepens on the light theme; text-primary stays for fills. */
     --color-primary-ink: var(--primary-ink);
     --color-popover-foreground: var(--popover-foreground);
     --color-popover: var(--popover);
@@ -50,100 +50,211 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Default accent: Vivid Electric Emerald-Mint (#00ffaa dark / #00a86b light) */
 :root {
-    --background: oklch(0.982 0.005 115);
-    --foreground: oklch(0.22 0.014 125);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.22 0.014 125);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.22 0.014 125);
-    --primary: oklch(0.9 0.21 124);
-    --primary-foreground: oklch(0.24 0.05 128);
-    --primary-ink: oklch(0.53 0.14 130);
-    --secondary: oklch(0.955 0.008 115);
-    --secondary-foreground: oklch(0.24 0.014 125);
-    --muted: oklch(0.955 0.008 115);
-    --muted-foreground: oklch(0.5 0.016 120);
-    --accent: oklch(0.945 0.014 118);
-    --accent-foreground: oklch(0.22 0.014 125);
+    --background: #f9fbfa;
+    --foreground: #121716;
+    --card: #ffffff;
+    --card-foreground: #121716;
+    --popover: #ffffff;
+    --popover-foreground: #121716;
+    --primary: #00a86b;
+    --primary-deep: #008f5a;
+    --primary-foreground: #ffffff;
+    --primary-ink: #007d4f;
+    --primary-ring: rgba(0, 143, 90, 0.28);
+    --primary-shadow: rgba(0, 143, 90, 0.36);
+    --secondary: #f0f4f2;
+    --secondary-foreground: #171e1c;
+    --muted: #f0f4f2;
+    --muted-foreground: #586460;
+    --accent: #e7f2ed;
+    --accent-foreground: #121716;
     --destructive: oklch(0.57 0.22 27);
     --warn: oklch(0.66 0.16 62);
-    --border: oklch(0.25 0.03 125 / 11%);
-    --input: oklch(0.25 0.03 125 / 16%);
-    --ring: oklch(0.72 0.19 126);
+    --border: rgba(15, 28, 24, 0.10);
+    --input: rgba(15, 28, 24, 0.15);
+    --ring: #00a86b;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
     --radius: 0.625rem;
-    --sidebar: oklch(0.97 0.007 115);
-    --sidebar-foreground: oklch(0.22 0.014 125);
-    --sidebar-primary: oklch(0.53 0.14 130);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.945 0.014 118);
-    --sidebar-accent-foreground: oklch(0.22 0.014 125);
-    --sidebar-border: oklch(0.25 0.03 125 / 10%);
-    --sidebar-ring: oklch(0.72 0.19 126);
-    --glow-a: oklch(0.9 0.2 124 / 16%);
-    --glow-b: oklch(0.8 0.12 175 / 12%);
-    --surface-top: oklch(1 0 0 / 70%);
-    --surface-shadow: 0 1px 2px oklch(0.3 0.03 125 / 6%), 0 10px 30px -14px oklch(0.3 0.04 125 / 18%);
-    --glint-a: oklch(0.72 0.2 126 / 55%);
-    --glint-b: oklch(0.7 0.12 175 / 40%);
-    --hair-a: oklch(0.6 0.17 128 / 30%);
-    --hair-b: oklch(0.62 0.11 175 / 24%);
+    --sidebar: #f2f6f4;
+    --sidebar-foreground: #121716;
+    --sidebar-primary: #008253;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #e5f1ec;
+    --sidebar-accent-foreground: #121716;
+    --sidebar-border: rgba(15, 28, 24, 0.09);
+    --sidebar-ring: #00a86b;
+    --glow-a: rgba(0, 184, 120, 0.11);
+    --glow-b: rgba(176, 224, 0, 0.08);
+    --surface-top: rgba(255, 255, 255, 0.72);
+    --surface-shadow: 0 1px 2px rgba(10, 24, 20, 0.06), 0 10px 30px -14px rgba(10, 24, 20, 0.14);
+    --glint-a: rgba(0, 168, 107, 0.42);
+    --glint-b: rgba(164, 212, 0, 0.28);
+    --hair-a: rgba(0, 168, 107, 0.28);
+    --hair-b: rgba(164, 212, 0, 0.18);
 }
 
 .dark {
-    --background: oklch(0.155 0.005 125);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.93 0.22 124);
-    --primary-foreground: oklch(0.18 0.02 124);
-    --primary-ink: var(--primary);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
+    --background: #0c100f;
+    --foreground: #f4f6f5;
+    --card: #131918;
+    --card-foreground: #f4f6f5;
+    --popover: #131918;
+    --popover-foreground: #f4f6f5;
+    --primary: #00ffaa;
+    --primary-deep: #00d68f;
+    --primary-foreground: #032217;
+    --primary-ink: #00ffaa;
+    --primary-ring: rgba(0, 255, 170, 0.32);
+    --primary-shadow: rgba(0, 255, 170, 0.34);
+    --secondary: #1b2321;
+    --secondary-foreground: #f4f6f5;
+    --muted: #1b2321;
+    --muted-foreground: #96a39e;
+    --accent: #1c2522;
+    --accent-foreground: #f4f6f5;
     --destructive: oklch(0.704 0.191 22.216);
     --warn: oklch(0.83 0.17 75);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.8 0.18 124);
+    --border: rgba(255, 255, 255, 0.09);
+    --input: rgba(255, 255, 255, 0.14);
+    --ring: #00ffaa;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
-    --glow-a: oklch(0.93 0.22 124 / 10%);
-    --glow-b: oklch(0.78 0.13 175 / 8%);
-    --surface-top: oklch(1 0 0 / 4.5%);
+    --sidebar: #101514;
+    --sidebar-foreground: #f4f6f5;
+    --sidebar-primary: #00ffaa;
+    --sidebar-primary-foreground: #032217;
+    --sidebar-accent: #19211f;
+    --sidebar-accent-foreground: #f4f6f5;
+    --sidebar-border: rgba(255, 255, 255, 0.09);
+    --sidebar-ring: #00ffaa;
+    /* Subtle two-way ambient light: top-right theme emerald, bottom-left Pubky lime */
+    --glow-a: rgba(0, 255, 170, 0.09);
+    --glow-b: rgba(200, 255, 0, 0.055);
+    --surface-top: rgba(255, 255, 255, 0.045);
     --surface-shadow: none;
-    --glint-a: oklch(0.93 0.22 124 / 55%);
-    --glint-b: oklch(0.78 0.13 175 / 35%);
-    --hair-a: oklch(0.93 0.22 124 / 22%);
-    --hair-b: oklch(0.78 0.13 175 / 18%);
+    --glint-a: rgba(0, 255, 170, 0.52);
+    --glint-b: rgba(200, 255, 0, 0.28);
+    --hair-a: rgba(0, 255, 170, 0.24);
+    --hair-b: rgba(200, 255, 0, 0.14);
 }
 
-/* Faint lime and teal light behind the whole app. */
+/* Optional user-selectable accent presets (Settings -> Accent color) */
+:root[data-accent="glacier"] {
+    --primary: #0284c7; --primary-deep: #0369a1; --primary-foreground: #ffffff; --primary-ink: #0369a1;
+    --primary-ring: rgba(2, 132, 199, 0.30); --primary-shadow: rgba(2, 132, 199, 0.34);
+    --ring: #0284c7; --sidebar-primary: #0369a1; --sidebar-ring: #0284c7;
+    --glow-a: rgba(56, 189, 248, 0.12); --glow-b: rgba(14, 165, 233, 0.07);
+    --glint-a: rgba(2, 132, 199, 0.44); --glint-b: rgba(56, 189, 248, 0.28);
+    --hair-a: rgba(2, 132, 199, 0.28); --hair-b: rgba(56, 189, 248, 0.20);
+}
+.dark[data-accent="glacier"] {
+    --primary: #38bdf8; --primary-deep: #0ea5e9; --primary-foreground: #061b29; --primary-ink: #38bdf8;
+    --primary-ring: rgba(56, 189, 248, 0.32); --primary-shadow: rgba(56, 189, 248, 0.34);
+    --ring: #38bdf8; --sidebar-primary: #38bdf8; --sidebar-primary-foreground: #061b29; --sidebar-ring: #38bdf8;
+    --glow-a: rgba(56, 189, 248, 0.10); --glow-b: rgba(200, 255, 0, 0.045);
+    --glint-a: rgba(56, 189, 248, 0.54); --glint-b: rgba(14, 165, 233, 0.30);
+    --hair-a: rgba(56, 189, 248, 0.24); --hair-b: rgba(14, 165, 233, 0.16);
+}
+
+:root[data-accent="indigo"] {
+    --primary: #4f46e5; --primary-deep: #4338ca; --primary-foreground: #ffffff; --primary-ink: #4338ca;
+    --primary-ring: rgba(79, 70, 229, 0.30); --primary-shadow: rgba(79, 70, 229, 0.34);
+    --ring: #4f46e5; --sidebar-primary: #4338ca; --sidebar-ring: #4f46e5;
+    --glow-a: rgba(99, 102, 241, 0.12); --glow-b: rgba(129, 140, 248, 0.08);
+    --glint-a: rgba(79, 70, 229, 0.44); --glint-b: rgba(129, 140, 248, 0.28);
+    --hair-a: rgba(79, 70, 229, 0.28); --hair-b: rgba(129, 140, 248, 0.20);
+}
+.dark[data-accent="indigo"] {
+    --primary: #818cf8; --primary-deep: #6366f1; --primary-foreground: #0e102c; --primary-ink: #99a3ff;
+    --primary-ring: rgba(129, 140, 248, 0.34); --primary-shadow: rgba(129, 140, 248, 0.36);
+    --ring: #818cf8; --sidebar-primary: #818cf8; --sidebar-primary-foreground: #0e102c; --sidebar-ring: #818cf8;
+    --glow-a: rgba(129, 140, 248, 0.11); --glow-b: rgba(200, 255, 0, 0.045);
+    --glint-a: rgba(129, 140, 248, 0.54); --glint-b: rgba(99, 102, 241, 0.30);
+    --hair-a: rgba(129, 140, 248, 0.25); --hair-b: rgba(99, 102, 241, 0.16);
+}
+
+:root[data-accent="brass"] {
+    --primary: #c9860a; --primary-deep: #a66c05; --primary-foreground: #ffffff; --primary-ink: #9a6304;
+    --primary-ring: rgba(201, 134, 10, 0.30); --primary-shadow: rgba(201, 134, 10, 0.34);
+    --ring: #c9860a; --sidebar-primary: #9a6304; --sidebar-ring: #c9860a;
+    --glow-a: rgba(245, 185, 66, 0.13); --glow-b: rgba(217, 119, 6, 0.07);
+    --glint-a: rgba(201, 134, 10, 0.44); --glint-b: rgba(245, 185, 66, 0.28);
+    --hair-a: rgba(201, 134, 10, 0.28); --hair-b: rgba(245, 185, 66, 0.18);
+}
+.dark[data-accent="brass"] {
+    --primary: #f5b942; --primary-deep: #d99b1e; --primary-foreground: #231602; --primary-ink: #f5b942;
+    --primary-ring: rgba(245, 185, 66, 0.32); --primary-shadow: rgba(245, 185, 66, 0.32);
+    --ring: #f5b942; --sidebar-primary: #f5b942; --sidebar-primary-foreground: #231602; --sidebar-ring: #f5b942;
+    --glow-a: rgba(245, 185, 66, 0.09); --glow-b: rgba(200, 255, 0, 0.045);
+    --glint-a: rgba(245, 185, 66, 0.52); --glint-b: rgba(217, 155, 30, 0.28);
+    --hair-a: rgba(245, 185, 66, 0.24); --hair-b: rgba(217, 155, 30, 0.16);
+}
+
+:root[data-accent="coral"] {
+    --primary: #e11d48; --primary-deep: #be123c; --primary-foreground: #ffffff; --primary-ink: #be123c;
+    --primary-ring: rgba(225, 29, 72, 0.28); --primary-shadow: rgba(225, 29, 72, 0.32);
+    --ring: #e11d48; --sidebar-primary: #be123c; --sidebar-ring: #e11d48;
+    --glow-a: rgba(251, 113, 133, 0.12); --glow-b: rgba(225, 29, 72, 0.06);
+    --glint-a: rgba(225, 29, 72, 0.42); --glint-b: rgba(251, 113, 133, 0.26);
+    --hair-a: rgba(225, 29, 72, 0.26); --hair-b: rgba(251, 113, 133, 0.18);
+}
+.dark[data-accent="coral"] {
+    --primary: #fb7185; --primary-deep: #f43f5e; --primary-foreground: #29040b; --primary-ink: #fb7185;
+    --primary-ring: rgba(251, 113, 133, 0.32); --primary-shadow: rgba(251, 113, 133, 0.34);
+    --ring: #fb7185; --sidebar-primary: #fb7185; --sidebar-primary-foreground: #29040b; --sidebar-ring: #fb7185;
+    --glow-a: rgba(251, 113, 133, 0.09); --glow-b: rgba(200, 255, 0, 0.04);
+    --glint-a: rgba(251, 113, 133, 0.52); --glint-b: rgba(244, 63, 94, 0.28);
+    --hair-a: rgba(251, 113, 133, 0.24); --hair-b: rgba(244, 63, 94, 0.16);
+}
+
+:root[data-accent="titanium"] {
+    --primary: #334155; --primary-deep: #1e293b; --primary-foreground: #ffffff; --primary-ink: #334155;
+    --primary-ring: rgba(51, 65, 85, 0.28); --primary-shadow: rgba(51, 65, 85, 0.28);
+    --ring: #475569; --sidebar-primary: #334155; --sidebar-ring: #475569;
+    --glow-a: rgba(148, 163, 184, 0.12); --glow-b: rgba(100, 116, 139, 0.08);
+    --glint-a: rgba(100, 116, 139, 0.40); --glint-b: rgba(148, 163, 184, 0.24);
+    --hair-a: rgba(100, 116, 139, 0.24); --hair-b: rgba(148, 163, 184, 0.18);
+}
+.dark[data-accent="titanium"] {
+    --primary: #e2e8f0; --primary-deep: #cbd5e1; --primary-foreground: #0f172a; --primary-ink: #e2e8f0;
+    --primary-ring: rgba(226, 232, 240, 0.30); --primary-shadow: rgba(226, 232, 240, 0.24);
+    --ring: #cbd5e1; --sidebar-primary: #e2e8f0; --sidebar-primary-foreground: #0f172a; --sidebar-ring: #cbd5e1;
+    --glow-a: rgba(226, 232, 240, 0.07); --glow-b: rgba(148, 163, 184, 0.05);
+    --glint-a: rgba(226, 232, 240, 0.46); --glint-b: rgba(148, 163, 184, 0.26);
+    --hair-a: rgba(226, 232, 240, 0.22); --hair-b: rgba(148, 163, 184, 0.16);
+}
+
+:root[data-accent="lime"] {
+    --primary: oklch(0.9 0.21 124); --primary-deep: oklch(0.84 0.2 135); --primary-foreground: oklch(0.24 0.05 128); --primary-ink: oklch(0.53 0.14 130);
+    --primary-ring: oklch(0.55 0.15 130 / 28%); --primary-shadow: oklch(0.6 0.18 128 / 45%);
+    --ring: oklch(0.72 0.19 126); --sidebar-primary: oklch(0.53 0.14 130); --sidebar-ring: oklch(0.72 0.19 126);
+    --glow-a: oklch(0.9 0.2 124 / 14%); --glow-b: oklch(0.8 0.12 175 / 10%);
+    --glint-a: oklch(0.72 0.2 126 / 52%); --glint-b: oklch(0.7 0.12 175 / 35%);
+    --hair-a: oklch(0.6 0.17 128 / 28%); --hair-b: oklch(0.62 0.11 175 / 22%);
+}
+.dark[data-accent="lime"] {
+    --primary: #c8ff00; --primary-deep: #a9db00; --primary-foreground: #141c00; --primary-ink: #c8ff00;
+    --primary-ring: rgba(200, 255, 0, 0.32); --primary-shadow: rgba(200, 255, 0, 0.34);
+    --ring: #c8ff00; --sidebar-primary: #c8ff00; --sidebar-primary-foreground: #141c00; --sidebar-ring: #c8ff00;
+    --glow-a: rgba(200, 255, 0, 0.09); --glow-b: rgba(0, 255, 170, 0.06);
+    --glint-a: rgba(200, 255, 0, 0.52); --glint-b: rgba(0, 255, 170, 0.30);
+    --hair-a: rgba(200, 255, 0, 0.22); --hair-b: rgba(0, 255, 170, 0.16);
+}
+
+/* Subtle two-way ambient light behind the whole app (top-right theme, bottom-left Pubky lime). */
 @utility app-glow {
     background-image:
-        radial-gradient(70rem 36rem at -10% -20%, var(--glow-a), transparent 60%),
-        radial-gradient(60rem 32rem at 110% 120%, var(--glow-b), transparent 60%);
+        radial-gradient(64rem 34rem at 105% -12%, var(--glow-a), transparent 60%),
+        radial-gradient(58rem 30rem at -8% 112%, var(--glow-b), transparent 60%);
     background-attachment: fixed;
 }
 
@@ -153,7 +264,7 @@
     box-shadow: var(--surface-shadow);
 }
 
-/* A 1px gradient border that catches the light at two corners. Use sparingly. */
+/* A 1px diagonal glint border that catches the light at opposing corners. */
 @utility glint {
     position: relative;
     isolation: isolate;
@@ -163,7 +274,7 @@
         inset: 0;
         padding: 1px;
         border-radius: inherit;
-        background: linear-gradient(135deg, var(--glint-a), transparent 30%, transparent 70%, var(--glint-b));
+        background: linear-gradient(135deg, var(--glint-a), transparent 28%, transparent 72%, var(--glint-b));
         mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
         pointer-events: none;
         z-index: -1;

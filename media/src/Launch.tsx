@@ -34,7 +34,7 @@ const BeatNum: React.FC<{ n: string; at?: number }> = ({ n, at = 0 }) => {
         fontWeight: 800,
         letterSpacing: '-0.04em',
         lineHeight: 1,
-        color: 'rgba(200,255,0,0.48)',
+        color: 'rgba(0,255,170,0.48)',
         fontVariantNumeric: 'tabular-nums',
         opacity: fade(f, at, at + 12),
       }}
@@ -212,7 +212,7 @@ const Punchline: React.FC = () => {
           >
             meets
           </span>
-          <span style={{ fontWeight: 800, color: c.lime, transform: `translateX(${(1 - inR) * 760}px)` }}>Pubky</span>
+          <span style={{ fontWeight: 800, color: c.pubky, transform: `translateX(${(1 - inR) * 760}px)` }}>Pubky</span>
         </div>
       </Center>
 
@@ -486,7 +486,7 @@ const Outro: React.FC = () => {
             <Glint a={18} b={64}>Pubkeychain</Glint>
           </div>
         </div>
-        <Words text="KeePass meets Pubky." size={46} weight={600} color={c.text} accent={{ Pubky: c.lime }} align="center" at={12} stagger={3} tracking={-0.025} />
+        <Words text="KeePass meets Pubky." size={46} weight={600} color={c.text} accent={{ Pubky: c.pubky }} align="center" at={12} stagger={3} tracking={-0.025} />
 
         <div
           style={{
@@ -504,7 +504,7 @@ const Outro: React.FC = () => {
               padding: 18,
               borderRadius: 24,
               background: '#ffffff',
-              boxShadow: '0 0 0 1px rgba(200,255,0,0.45)',
+              boxShadow: '0 0 0 1px rgba(0,255,170,0.45)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',

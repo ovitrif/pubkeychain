@@ -22,7 +22,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { AddVaultDialog } from '@/components/AddVaultDialog'
 import { StrengthBar } from '@/components/Brand'
-import { setThemePref, useThemePref, type ThemePref } from '@/lib/theme'
+import { ACCENTS, setAccentPref, setThemePref, useAccentPref, useThemePref, type ThemePref } from '@/lib/theme'
 import { api, cliTool, copySecret, downloadBase64, external, touchId, type AppState, type CliToolStatus, type TouchIdStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fillMissingIcons } from '@/lib/icons'
@@ -183,6 +183,7 @@ function CliToolItem() {
 
 export function SettingsPanel({ state, refresh }: { state: AppState; refresh: () => void }) {
   const theme = useThemePref()
+  const accent = useAccentPref()
   const [phraseOpen, setPhraseOpen] = useState(false)
   const [pw, setPw] = useState('')
   const [phrase, setPhrase] = useState<string>()
@@ -486,6 +487,36 @@ export function SettingsPanel({ state, refresh }: { state: AppState; refresh: ()
                   {label}
                 </button>
               ))}
+            </div>
+          </Item>
+          <Item title="Accent color" hint="Synced across main window, mini mode, and menu-bar generator">
+            <div role="radiogroup" aria-label="Accent color" data-testid="accent-picker" className="flex flex-wrap items-center gap-1.5">
+              {ACCENTS.map((a) => {
+                const on = accent === a.id
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={a.label}
+                    title={a.label}
+                    onClick={() => setAccentPref(a.id)}
+                    className={cn(
+                      'focus-visible:ring-ring/50 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all outline-none focus-visible:ring-[3px]',
+                      on
+                        ? 'border-primary/60 bg-primary/15 text-foreground shadow-xs'
+                        : 'border-border bg-background/60 text-muted-foreground hover:text-foreground hover:bg-muted/70',
+                    )}
+                  >
+                    <span
+                      className="size-2.5 shrink-0 rounded-full ring-1 ring-black/15 dark:ring-white/20"
+                      style={{ backgroundColor: a.swatch }}
+                    />
+                    {a.label}
+                  </button>
+                )
+              })}
             </div>
           </Item>
           <TouchIdItem />

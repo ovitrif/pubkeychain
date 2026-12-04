@@ -32,10 +32,10 @@ const OVERLAY = `
   const css = document.createElement('style');
   css.textContent = \`
     #pkc-cursor{position:fixed;left:0;top:0;width:22px;height:22px;z-index:2147483647;pointer-events:none;transform:translate(-3px,-2px);transition:opacity .2s;filter:drop-shadow(0 2px 4px rgba(0,0,0,.55))}
-    .pkc-ripple{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:1.5px solid #c8ff00;z-index:2147483646;pointer-events:none;animation:pkc-r .5s ease-out forwards}
+    .pkc-ripple{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:1.5px solid #00ffaa;z-index:2147483646;pointer-events:none;animation:pkc-r .5s ease-out forwards}
     @keyframes pkc-r{from{transform:scale(.3);opacity:.85}to{transform:scale(1.45);opacity:0}}
     #pkc-keys{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);opacity:0;z-index:2147483647;pointer-events:none;
-      font:500 14px/1 'Geist Variable',system-ui;color:#f4f4f5;background:rgba(16,18,14,.9);border:1px solid rgba(200,255,0,.28);
+      font:500 14px/1 'Geist Variable',system-ui;color:#f4f4f5;background:rgba(12,16,15,.92);border:1px solid rgba(0,255,170,.32);
       box-shadow:0 10px 28px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.04) inset;border-radius:10px;padding:9px 14px;letter-spacing:.01em;transition:all .16s ease-out}
     #pkc-keys.on{opacity:1;transform:translateX(-50%)}
   \`;
