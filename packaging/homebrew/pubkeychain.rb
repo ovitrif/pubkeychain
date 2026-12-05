@@ -4,12 +4,12 @@
 cask "pubkeychain" do
   arch arm: "arm64"
 
-  version "0.1.0"
+  version "1.0.0"
   sha256 :no_check # Replace with the SHA-256 from SHA256SUMS.txt on release
 
   url "https://github.com/ovitrif/pubkeychain/releases/download/v#{version}/Pubkeychain_#{version}_#{arch}.dmg"
   name "Pubkeychain"
-  desc "KeePass keychain synced over Pubky that agents can use without reading"
+  desc "Open-source password manager for humans and AI agents, synced over Pubky"
   homepage "https://github.com/ovitrif/pubkeychain"
 
   depends_on arch: :arm64
