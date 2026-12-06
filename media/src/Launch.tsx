@@ -268,7 +268,7 @@ const BEATS: Beat[] = [
     kicker: 'Open .kdbx format',
     title: 'Standard KeePass, zero lock-in',
     accent: { zero: c.lime },
-    body: 'Bring any .kdbx file and open it in KeePassXC or Strongbox anytime. Sync when you want, or stay 100% offline.',
+    body: 'Bring any .kdbx file and open it in any compatible KeePass client anytime. Sync when you want, or stay 100% offline.',
     src: '02-import',
     from: 3.8,
     rate: 1.25,

@@ -77,7 +77,7 @@ const CHAPTERS: Chapter[] = [
         size: [680, 800],
         caps: [
           [1.6, '100% offline anytime', 'Keep your vault on this device only, with zero network calls.', 'walk-import-0'],
-          [3.9, 'Standard KeePass (.kdbx)', 'Import your existing vault and open it in KeePassXC or Strongbox anytime.', 'walk-import-1'],
+          [3.9, 'Standard KeePass (.kdbx)', 'Import your existing vault and open it in any compatible KeePass client anytime.', 'walk-import-1'],
           [6.4, "Unlock and you're in", 'Enter your master password to open every login right away.', 'walk-import-2'],
         ],
       },
