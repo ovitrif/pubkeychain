@@ -224,10 +224,10 @@ const cards = [
           <span style="font-size:28px;font-weight:700;letter-spacing:-0.03em;">Pubkeychain</span>
         </div>
         <h1 style="font-size:50px;font-weight:800;line-height:1.05;letter-spacing:-0.04em;">
-          A password manager for humans and <span class="mint">AI agents.</span>
+          Your passwords.<br><span class="mint">Your own server.</span>
         </h1>
-        <p class="muted" style="font-size:20px;line-height:1.48;max-width:520px;">
-          Let AI agents run commands, call APIs, and get 2FA codes without ever seeing your passwords. Synced over <span class="pubky" style="font-weight:600;">Pubky</span> or kept offline.
+        <p class="muted" style="font-size:20px;line-height:1.48;max-width:540px;">
+          An open-source KeePass password manager synced to your own server over <span class="pubky" style="font-weight:600;">Pubky</span> — built so AI agents use secrets without ever reading them.
         </p>
         <div class="terminal mono" style="margin-top:6px;padding:12px 16px;font-size:13.5px;display:flex;flex-direction:column;gap:5px;width:fit-content;white-space:nowrap;">
           <div><span class="mint">$</span> pkc run -e GH_TOKEN=Work/Dev/GitHub#token -- echo "$GH_TOKEN"</div>
@@ -261,8 +261,8 @@ const cards = [
         <h1 style="font-size:54px;font-weight:800;line-height:1.05;letter-spacing:-0.04em;">
           A password manager agents can use, <span class="mint">never read.</span>
         </h1>
-        <p class="muted" style="font-size:21px;line-height:1.5;max-width:570px;">
-          Open-source desktop password manager and local secret broker for AI agents and shell scripts.
+        <p class="muted" style="font-size:21px;line-height:1.5;max-width:600px;">
+          Open-source KeePass password manager synced to your own server over <span class="pubky" style="font-weight:600;">Pubky</span>, built for AI agents and scripts.
         </p>
         <div class="terminal mono" style="margin-top:6px;padding:16px 20px;font-size:14px;display:flex;flex-direction:column;gap:6px;width:fit-content;white-space:nowrap;">
           <div><span class="mint">$</span> pkc run -e GH_TOKEN=Work/Dev/GitHub#token -- gh pr list</div>
@@ -318,15 +318,15 @@ const cards = [
       `
       <div style="position:absolute;left:72px;top:0;bottom:0;width:480px;display:flex;flex-direction:column;justify-content:center;gap:22px;">
         <h2 style="font-size:48px;font-weight:800;line-height:1.06;letter-spacing:-0.035em;">
-          Own your passwords.<br>Sync on <span class="mint">your terms.</span>
+          Sync to your<br><span class="mint">own server.</span>
         </h2>
         <p class="muted" style="font-size:20px;line-height:1.5;">
-          No proprietary cloud account or lock-in. Keep your encrypted vault strictly offline, or sync over <span class="pubky" style="font-weight:600;">Pubky</span> by scanning with Pubky Ring.
+          Back up and sync your encrypted KeePass vault to your own server over <span class="pubky" style="font-weight:600;">Pubky</span> — pair any laptop with a quick phone scan, or stay 100% offline.
         </p>
         <div style="margin-top:8px;padding-top:18px;border-top:1px solid rgba(255,255,255,0.10);display:flex;gap:24px;font-size:16px;color:#00ffaa;font-weight:500;">
-          <span>KeePass compatible</span>
-          <span>Pubky Ring QR</span>
-          <span>Offline mode</span>
+          <span>Own-server sync</span>
+          <span>Standard KeePass</span>
+          <span>Offline anytime</span>
         </div>
       </div>
       <div style="position:absolute;right:72px;top:68px;">

@@ -2,10 +2,10 @@
 
 <p align="center"><img src="assets/hero.webp" alt="Pubkeychain in mini mode: the entry list, an entry with its live one-time code, and the Agents page" width="412"></p>
 
-An open-source password manager for humans and AI agents, synced over [Pubky](https://pubky.org) or kept strictly offline. More at [ovitrif.com/apps/pubkeychain](https://ovitrif.com/apps/pubkeychain/).
+An open-source KeePass password manager you sync to your own server over [Pubky](https://pubky.org) (or keep strictly offline), built so AI agents can use secrets without ever reading a password. More at [ovitrif.com/apps/pubkeychain](https://ovitrif.com/apps/pubkeychain/).
 
-- **KeePass native.** The vault is a plain KDBX 4 file (Argon2id). Open it in KeePassXC, KeeWeb or Strongbox, or import an existing `.kdbx` (KDBX 3.1 and 4, password and/or keyfile).
-- **Synced over Pubky.** The encrypted vault lives under your identity's private `/priv` space on a homeserver (`production` by default). Every change syncs, and an unlocked vault also syncs once a minute, so edits made offline go out once you're back online. Devices merge edits per entry: the newest edit wins and the other goes into the entry's history, where the app shows what each edit changed and restores any version.
+- **KeePass native.** The vault is a plain KDBX 4 file (Argon2id). Open it in any compatible KeePass client, or import an existing `.kdbx` (KDBX 3.1 and 4, password and/or keyfile).
+- **Synced to your own server over Pubky.** Your identity is a cryptographic key you own, and the encrypted vault lives under your private `/priv` space on your own self-hosted server (or any Pubky server you trust). Every change syncs, and an unlocked vault also syncs once a minute, so edits made offline go out once you're back online. Devices merge edits per entry: the newest edit wins and the other goes into the entry's history, where the app shows what each edit changed and restores any version.
 - **Agents use secrets without seeing them.** An agent asks `pkc` to run a command, make an HTTP call or produce a TOTP code. `pkc` injects the secret and redacts it from everything the agent sees.
 - **Your key, or your Ring.** `pkc` can create an identity and give you a 12-word recovery phrase that restores in Pubky Ring. Or it can sign in with Pubky Ring by QR code, so the machine gets a scoped session and never holds your secret key.
 
