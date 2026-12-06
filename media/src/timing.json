@@ -1,12 +1,12 @@
 {
   "fps": 30,
   "launch": {
-    "need": 78,
-    "flurry": 126,
-    "never": 114,
-    "tease": 51,
-    "punch": 222,
-    "beat": 192,
+    "need": 72,
+    "flurry": 108,
+    "never": 72,
+    "tease": 45,
+    "punch": 192,
+    "beat": 144,
     "beats": 5,
     "outro": 144
   }

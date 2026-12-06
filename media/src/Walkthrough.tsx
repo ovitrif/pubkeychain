@@ -60,7 +60,7 @@ const CHAPTERS: Chapter[] = [
       {
         src: '01-ring',
         from: 0,
-        to: 14.5,
+        to: 12.2,
         rate: 1.4,
         size: [680, 800],
         caps: [
@@ -72,7 +72,7 @@ const CHAPTERS: Chapter[] = [
       {
         src: '02-import',
         from: 1.5,
-        to: 13.0,
+        to: 11.4,
         rate: 1.35,
         size: [680, 800],
         caps: [
@@ -89,14 +89,14 @@ const CHAPTERS: Chapter[] = [
       {
         src: '03-icons',
         from: 18.8,
-        to: 30.8,
+        to: 26.2,
         rate: 1.3,
         caps: [[19.0, 'Icons saved in your vault', 'Fetch site icons once and store them encrypted inside your .kdbx file.', 'walk-icons-0']],
       },
       {
         src: '05-entry',
         from: 0.4,
-        to: 21.5,
+        to: 20.5,
         rate: 1.35,
         caps: [
           [0.5, 'Jump with ⌘F', 'Find any login across your vault in a keystroke.', 'walk-entry-0'],
@@ -113,7 +113,7 @@ const CHAPTERS: Chapter[] = [
       {
         src: '04-keyboard',
         from: 0.4,
-        to: 18.5,
+        to: 17.5,
         rate: 1.35,
         caps: [
           [0.5, 'Press / to search', 'Start filtering your vault without leaving the keyboard.', 'walk-keys-0'],
@@ -124,7 +124,7 @@ const CHAPTERS: Chapter[] = [
       {
         src: '08-mini',
         from: 0.2,
-        to: 10.4,
+        to: 9.6,
         rate: 1.25,
         size: [420, 780],
         menuBar: true,
@@ -138,13 +138,13 @@ const CHAPTERS: Chapter[] = [
       {
         src: '06-new-entry',
         from: 0.2,
-        to: 23.0,
+        to: 18.6,
         rate: 1.65,
         caps: [
           [0.3, 'Drop any QR screenshot', 'Paste a full uncropped screenshot straight onto the 2FA field.', 'walk-new-0'],
           [2.6, 'Auto-filled from the QR', 'Title, username, and live 2FA secret populate at once.', 'walk-new-1'],
-          [4.0, 'Built-in password generator', 'Create a strong random password without leaving the form.', 'walk-new-2'],
-          [7.5, 'Pick an icon and save', 'Choose a custom icon or color tint so accounts stand out.', 'walk-new-3'],
+          [4.8, 'Built-in password generator', 'Create a strong random password without leaving the form.', 'walk-new-2'],
+          [11.2, 'Pick an icon and save', 'Choose a custom icon or color tint so accounts stand out.', 'walk-new-3'],
         ],
       },
     ],
@@ -158,8 +158,8 @@ const CHAPTERS: Chapter[] = [
         to: 5.85,
         rate: 0.85,
         caps: [
-          [0.2, 'Agents act, never read', 'Claude Code, Codex, and Cursor use CLI or MCP while passwords stay hidden.', 'walk-agents-0'],
-          [4.4, 'Scrubbed and audited locally', 'Every allowed or blocked agent request is logged on your machine.', 'walk-agents-1'],
+          [0.2, 'Agents act, never read', 'AI agents use CLI or MCP while passwords stay hidden.', 'walk-agents-0'],
+          [4.0, 'Scrubbed and audited locally', 'Every allowed or blocked agent request is logged on your machine.', 'walk-agents-1'],
         ],
       },
     ],
@@ -184,7 +184,7 @@ const CHAPTERS: Chapter[] = [
 ]
 
 const CARD = 42
-const INTRO = 168
+const INTRO = 108
 const OUTRO = 162
 const LEAD = 0.45
 

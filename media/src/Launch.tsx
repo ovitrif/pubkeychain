@@ -47,7 +47,7 @@ const BeatNum: React.FC<{ n: string; at?: number }> = ({ n, at = 0 }) => {
 /** Scene 1: Kinetic hook. */
 const Need: React.FC = () => (
   <Center>
-    <Words text="Your coding agents need secrets." size={112} align="center" accent={{ secrets: c.lime }} stagger={4} at={4} out={need - 14} />
+    <Words text="Your agents need secrets." size={120} align="center" accent={{ secrets: c.lime }} stagger={4} at={4} out={need - 14} />
   </Center>
 )
 
@@ -60,7 +60,7 @@ const Flurry: React.FC = () => {
   return (
     <AbsoluteFill>
       <Center style={{ top: -320 }}>
-        <Words text="Passwords. API keys. SSH. 2FA." size={58} weight={600} color={c.muted} align="center" at={2} stagger={3} out={flurry - 14} />
+        <Words text="Passwords. API keys. Two-factor codes." size={58} weight={600} color={c.muted} align="center" at={2} stagger={3} out={flurry - 14} />
       </Center>
       {SECRETS.map((s, i) => {
         const col = i % 4
@@ -93,12 +93,12 @@ const Flurry: React.FC = () => {
 /** Scene 3: Redaction wipe — triggers right as "never" lands so viewers watch the ghp_ token get scrubbed. */
 const Never: React.FC = () => {
   const f = useCurrentFrame()
-  const bar = interpolate(f, [38, 56], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
-  const swapped = f > 48
-  const out = fade(f, never - 14, never)
+  const bar = interpolate(f, [24, 38], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
+  const swapped = f > 31
+  const out = fade(f, never - 10, never)
   return (
     <Center style={{ gap: 60, opacity: 1 - out, transform: `translateY(${out * -14}px)` }}>
-      <Words text="But they should never read a single one." size={92} align="center" accent={{ never: c.lime }} stagger={3} at={2} />
+      <Words text="But they should never read them." size={102} align="center" accent={{ never: c.lime }} stagger={3} at={2} />
       <div
         style={{
           fontFamily: mono,
@@ -107,8 +107,8 @@ const Never: React.FC = () => {
           borderRadius: 16,
           background: '#111310',
           border: '1px solid rgba(255,255,255,0.14)',
-          opacity: fade(f, 12, 24),
-          transform: `translateY(${(1 - fade(f, 12, 24)) * 24}px)`,
+          opacity: fade(f, 6, 15),
+          transform: `translateY(${(1 - fade(f, 6, 15)) * 18}px)`,
           display: 'flex',
           gap: 20,
           minWidth: 1020,
@@ -117,9 +117,9 @@ const Never: React.FC = () => {
         <span style={{ color: c.lime }}>$</span>
         <span style={{ color: c.text }}>pkc run -- curl api.github.com</span>
       </div>
-      <div style={{ position: 'relative', fontFamily: mono, fontSize: 38, height: 48, opacity: fade(f, 20, 30) }}>
+      <div style={{ position: 'relative', fontFamily: mono, fontSize: 38, height: 48, opacity: fade(f, 12, 20) }}>
         <span style={{ color: swapped ? c.lime : '#fca5a5', fontWeight: swapped ? 600 : 400 }}>
-          {swapped ? 'Authorization: token [redacted by pkc]' : <Scramble text="Authorization: token ghp_7Hq2kV9xLm0Rt" at={20} dur={16} seed="gh" />}
+          {swapped ? 'Authorization: token [redacted by pkc]' : <Scramble text="Authorization: token ghp_7Hq2kV9xLm0Rt" at={12} dur={12} seed="gh" />}
         </span>
         <div
           style={{
@@ -130,7 +130,7 @@ const Never: React.FC = () => {
             width: `calc(${bar * 100}% + 28px)`,
             background: c.lime,
             borderRadius: 8,
-            opacity: bar < 1 ? 1 : fade(f, 56, 66, 1, 0),
+            opacity: bar < 1 ? 1 : fade(f, 38, 46, 1, 0),
           }}
         />
       </div>
@@ -147,7 +147,7 @@ const FLASHES: { src: string; from: number; size?: [number, number] }[] = [
 /** Scene 4: 3 rapid percussion-synced full-window app flashes (1.0x uncropped, zero sliced edges). */
 const Tease: React.FC = () => {
   const f = useCurrentFrame()
-  const len = 17
+  const len = 15
   const i = Math.min(FLASHES.length - 1, Math.floor(f / len))
   const local = f - i * len
   const flash = interpolate(local, [0, 4], [0.45, 0], { extrapolateRight: 'clamp' })
@@ -242,13 +242,13 @@ const BEATS: Beat[] = [
   {
     id: '01',
     n: '1',
-    kicker: 'No cloud landlord',
+    kicker: 'Own your sync',
     title: 'Sync to your own server',
     accent: { own: c.lime },
     body: 'End-to-end encrypted backup over Pubky with zero subscription lock-in. Pair any laptop with a quick phone scan.',
     src: '01-ring',
     from: 2.8,
-    rate: 1.0,
+    rate: 1.25,
     size: [680, 800],
   },
   {
@@ -257,10 +257,10 @@ const BEATS: Beat[] = [
     kicker: 'Safe for AI agents',
     title: 'Access, never the password',
     accent: { never: c.lime },
-    body: 'Claude Code, Codex, and Cursor run commands and grab 2FA via CLI or MCP. Secrets stay scrubbed and logged.',
+    body: 'AI agents run commands and grab 2FA via CLI or MCP. Secrets stay scrubbed and logged.',
     src: '07-agents',
     from: 0.1,
-    rate: 0.85,
+    rate: 0.95,
   },
   {
     id: '03',
@@ -271,7 +271,7 @@ const BEATS: Beat[] = [
     body: 'Bring any .kdbx file and open it in KeePassXC or Strongbox anytime. Sync when you want, or stay 100% offline.',
     src: '02-import',
     from: 3.8,
-    rate: 1.1,
+    rate: 1.25,
     size: [680, 800],
   },
   {
@@ -283,7 +283,7 @@ const BEATS: Beat[] = [
     body: 'Drop any uncropped QR screenshot to fill in live 2FA automatically. Website icons save encrypted inside your vault.',
     src: '06-new-entry',
     from: 1.0,
-    rate: 1.1,
+    rate: 1.25,
   },
 ]
 
@@ -530,7 +530,7 @@ const CUES: Cue[] = checkCues(
     { id: 'launch-flurry', at: AT.flurry + 4 },
     { id: 'launch-never', at: AT.never + 6 },
     { id: 'launch-meets', at: AT.punch + 6 },
-    { id: 'launch-brand', at: AT.punch + 68 },
+    { id: 'launch-brand', at: AT.punch + 74 },
     ...BEATS.map((b, i) => ({ id: `launch-${b.id}`, at: FEATURES_AT + i * BEAT + 6 })),
     { id: 'launch-05', at: FEATURES_AT + BEATS.length * BEAT + 6 },
     { id: 'launch-outro', at: OUTRO_AT + 12 },
@@ -540,9 +540,9 @@ const CUES: Cue[] = checkCues(
 
 const HITS: Hit[] = [
   ...SECRETS.map((_, i) => ({ name: 'tick' as const, at: AT.flurry + 5 + i * 3, volume: 0.2 })),
-  { name: 'whoosh', at: AT.never + 34, volume: 0.34 },
-  { name: 'tick', at: AT.never + 48, volume: 0.38 },
-  ...FLASHES.map((_, i) => ({ name: 'hit' as const, at: AT.tease + i * 17, volume: 0.52 })),
+  { name: 'whoosh', at: AT.never + 20, volume: 0.34 },
+  { name: 'tick', at: AT.never + 31, volume: 0.38 },
+  ...FLASHES.map((_, i) => ({ name: 'hit' as const, at: AT.tease + i * 15, volume: 0.52 })),
   { name: 'impact', at: AT.punch + 10, volume: 0.78 },
   { name: 'shimmer', at: AT.punch + 84, volume: 0.42 },
   ...Array.from({ length: TOTAL_BEATS }, (_, i) => ({ name: 'whoosh' as const, at: FEATURES_AT + i * BEAT - 6, volume: 0.35 })),

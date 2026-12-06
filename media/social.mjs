@@ -262,7 +262,7 @@ const cards = [
           A password manager agents can use, <span class="mint">never read.</span>
         </h1>
         <p class="muted" style="font-size:21px;line-height:1.5;max-width:570px;">
-          Open-source desktop password manager and local secret broker for Claude Code, Codex, Cursor, and shell scripts.
+          Open-source desktop password manager and local secret broker for AI agents and shell scripts.
         </p>
         <div class="terminal mono" style="margin-top:6px;padding:16px 20px;font-size:14px;display:flex;flex-direction:column;gap:6px;width:fit-content;white-space:nowrap;">
           <div><span class="mint">$</span> pkc run -e GH_TOKEN=Work/Dev/GitHub#token -- gh pr list</div>
