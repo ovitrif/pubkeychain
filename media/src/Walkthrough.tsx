@@ -20,6 +20,39 @@ type Shot = {
 
 type Chapter = { title: string; shots: Shot[] }
 
+const KEY_RE = /(⌘[A-Z]|(?<=Press )\/|(?<=Press )F|[→←])/g
+
+/** Renders keyboard shortcut tokens as crisp bordered monospace keycap badges. */
+const CapText: React.FC<{ text: string; keySize?: number }> = ({ text, keySize = 0.84 }) => (
+  <>
+    {text.split(KEY_RE).map((part, i) =>
+      i % 2 === 1 ? (
+        <span
+          key={i}
+          style={{
+            display: 'inline-block',
+            fontFamily: mono,
+            fontSize: `${keySize}em`,
+            fontWeight: 600,
+            padding: '0.08em 0.38em',
+            margin: '0 0.08em',
+            borderRadius: 8,
+            background: 'rgba(255,255,255,0.09)',
+            border: '1px solid rgba(0,255,170,0.36)',
+            color: c.text,
+            lineHeight: 1.15,
+            verticalAlign: 'baseline',
+          }}
+        >
+          {part}
+        </span>
+      ) : (
+        <React.Fragment key={i}>{part}</React.Fragment>
+      ),
+    )}
+  </>
+)
+
 const CHAPTERS: Chapter[] = [
   {
     title: 'Set up',
@@ -31,9 +64,9 @@ const CHAPTERS: Chapter[] = [
         rate: 1.4,
         size: [680, 800],
         caps: [
-          [0.05, 'Welcome to Pubkeychain', 'A KeePass vault your agents can use, without ever reading it.', 'walk-ring-0'],
-          [2.7, 'Choose where your vault syncs', 'Your Pubky homeserver, or strictly this device.', 'walk-ring-1'],
-          [5.9, 'Sign in with Pubky Ring', 'Scan the QR code so this machine never holds your identity key.', 'walk-ring-2'],
+          [0.05, 'You own the database', 'Decide where your encrypted vault lives from day one.', 'walk-ring-0'],
+          [2.7, 'Sync to your own server', 'Use Pubky or your own self-hosted server, with no subscription lock-in.', 'walk-ring-1'],
+          [5.9, 'Pair with a phone scan', 'Approve this laptop in Pubky Ring without typing your recovery phrase.', 'walk-ring-2'],
         ],
       },
       {
@@ -43,9 +76,9 @@ const CHAPTERS: Chapter[] = [
         rate: 1.35,
         size: [680, 800],
         caps: [
-          [1.6, 'Or stay strictly offline', 'This device only skips Pubky setup altogether.', 'walk-import-0'],
-          [3.9, 'Import an existing KeePass file', 'Standard .kdbx format, compatible with KeePassXC and Strongbox.', 'walk-import-1'],
-          [6.4, 'Unlock with your master password', 'Your entries and icons come straight in.', 'walk-import-2'],
+          [1.6, '100% offline anytime', 'Keep your vault on this device only, with zero network calls.', 'walk-import-0'],
+          [3.9, 'Standard KeePass (.kdbx)', 'Import your existing vault and open it in KeePassXC or Strongbox anytime.', 'walk-import-1'],
+          [6.4, "Unlock and you're in", 'Enter your master password to open every login right away.', 'walk-import-2'],
         ],
       },
     ],
@@ -58,7 +91,7 @@ const CHAPTERS: Chapter[] = [
         from: 18.8,
         to: 30.8,
         rate: 1.3,
-        caps: [[19.0, 'Website icons for every entry', 'Fetched in one click and stored inside your encrypted vault.', 'walk-icons-0']],
+        caps: [[19.0, 'Icons saved in your vault', 'Fetch site icons once and store them encrypted inside your .kdbx file.', 'walk-icons-0']],
       },
       {
         src: '05-entry',
@@ -66,16 +99,16 @@ const CHAPTERS: Chapter[] = [
         to: 21.5,
         rate: 1.35,
         caps: [
-          [0.5, 'Jump to any account with ⌘F', 'Filter across titles, usernames, and groups instantly.', 'walk-entry-0'],
-          [3.4, 'Passwords stay hidden until you ask', 'Reveal only the field you need.', 'walk-entry-1'],
-          [6.8, 'Live two-factor codes', 'Countdown ring ticks in real time and rolls over automatically.', 'walk-entry-2'],
-          [13.5, 'Per-entry agent policies', 'See allowed commands, hosts, and ready-to-copy CLI commands.', 'walk-entry-3'],
+          [0.5, 'Jump with ⌘F', 'Find any login across your vault in a keystroke.', 'walk-entry-0'],
+          [3.4, 'Masked by default', 'Passwords stay hidden over your shoulder until you reveal them.', 'walk-entry-1'],
+          [6.8, 'Live 2FA codes', 'Built-in authenticator with a live countdown ring.', 'walk-entry-2'],
+          [13.5, 'Per-secret agent rules', 'Set who can use an entry and copy ready-made pkc commands.', 'walk-entry-3'],
         ],
       },
     ],
   },
   {
-    title: 'Keyboard',
+    title: 'Shortcuts',
     shots: [
       {
         src: '04-keyboard',
@@ -83,9 +116,9 @@ const CHAPTERS: Chapter[] = [
         to: 18.5,
         rate: 1.35,
         caps: [
-          [0.5, 'Press / to search', 'Filter the entire vault without leaving the keyboard.', 'walk-keys-0'],
-          [4.9, 'Arrow keys to move', 'Step through results in real time.', 'walk-keys-1'],
-          [9.7, '⌘C   ⌘B   ⌘T', 'Copy password, username, or 2FA code with 30 s auto-clear.', 'walk-keys-2'],
+          [0.5, 'Press / to search', 'Start filtering your vault without leaving the keyboard.', 'walk-keys-0'],
+          [4.9, 'Arrow through results', 'Move cleanly across logins from the home row.', 'walk-keys-1'],
+          [9.7, '⌘C password   ⌘B user   ⌘T 2FA', 'Every copied secret wipes itself from the clipboard after 30 seconds.', 'walk-keys-2'],
         ],
       },
       {
@@ -95,12 +128,12 @@ const CHAPTERS: Chapter[] = [
         rate: 1.25,
         size: [420, 780],
         menuBar: true,
-        caps: [[0.3, 'Mini mode from the menu bar', 'Press F or click the menu bar icon. → expands inline, ← folds it back.', 'walk-mini-0']],
+        caps: [[0.3, 'Compact mini mode', 'Press F or click the menu bar icon; → expands inline, ← folds back.', 'walk-mini-0']],
       },
     ],
   },
   {
-    title: 'New entry',
+    title: 'Quick add',
     shots: [
       {
         src: '06-new-entry',
@@ -108,16 +141,16 @@ const CHAPTERS: Chapter[] = [
         to: 23.0,
         rate: 1.65,
         caps: [
-          [0.3, 'Drop an uncropped QR screenshot', 'Drag or paste straight onto the one-time code field.', 'walk-new-0'],
-          [2.6, 'Auto-filled in one step', 'Title, username, and 2FA secret populate automatically.', 'walk-new-1'],
-          [4.0, 'Generate a strong password', 'Pick length and symbols right inside the editor.', 'walk-new-2'],
-          [7.5, 'Pick and tint an icon, then save', 'Search the gallery or fetch the website icon automatically.', 'walk-new-3'],
+          [0.3, 'Drop any QR screenshot', 'Paste a full uncropped screenshot straight onto the 2FA field.', 'walk-new-0'],
+          [2.6, 'Auto-filled from the QR', 'Title, username, and live 2FA secret populate at once.', 'walk-new-1'],
+          [4.0, 'Built-in password generator', 'Create a strong random password without leaving the form.', 'walk-new-2'],
+          [7.5, 'Pick an icon and save', 'Choose a custom icon or color tint so accounts stand out.', 'walk-new-3'],
         ],
       },
     ],
   },
   {
-    title: 'Agents',
+    title: 'AI agents',
     shots: [
       {
         src: '07-agents',
@@ -125,8 +158,8 @@ const CHAPTERS: Chapter[] = [
         to: 5.85,
         rate: 0.85,
         caps: [
-          [0.2, 'Brokered access via CLI or MCP', 'Agents run commands and API calls without ever reading raw secrets.', 'walk-agents-0'],
-          [4.4, 'Every request lands in Activity', 'Inspect every command and one-time code your agents used.', 'walk-agents-1'],
+          [0.2, 'Agents act, never read', 'Claude Code, Codex, and Cursor use CLI or MCP while passwords stay hidden.', 'walk-agents-0'],
+          [4.4, 'Scrubbed and audited locally', 'Every allowed or blocked agent request is logged on your machine.', 'walk-agents-1'],
         ],
       },
     ],
@@ -142,8 +175,8 @@ const CHAPTERS: Chapter[] = [
         size: [380, 250],
         menuBar: true,
         caps: [
-          [0.25, 'Password generator in the menu bar', 'Open straight from the tray without unlocking your vault.', 'walk-gen-0'],
-          [3.0, 'Length, symbols, and auto-clear copy', 'Copied passwords clear from your clipboard after 30 seconds.', 'walk-gen-1'],
+          [0.25, 'Standalone menu bar generator', 'Roll a fresh password anytime without unlocking your vault.', 'walk-gen-0'],
+          [3.0, 'Tune, copy, 30s auto-clear', 'Pick length and character rules; the clipboard clears after 30 seconds.', 'walk-gen-1'],
         ],
       },
     ],
@@ -151,7 +184,7 @@ const CHAPTERS: Chapter[] = [
 ]
 
 const CARD = 42
-const INTRO = 90
+const INTRO = 168
 const OUTRO = 162
 const LEAD = 0.45
 
@@ -248,11 +281,11 @@ const ShotView: React.FC<{ shot: Shot; dur: number; chapter: string }> = ({ shot
           {cap && (
             <div style={{ opacity: cap.o, transform: `translateY(${(1 - cap.o) * 10}px)`, display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div style={{ fontFamily: sans, fontSize: 48, fontWeight: 700, letterSpacing: '-0.03em', lineHeight: 1.08, color: c.text }}>
-                {cap.title}
+                <CapText text={cap.title} />
               </div>
               {cap.sub && (
                 <div style={{ fontFamily: sans, fontSize: 25, lineHeight: 1.48, color: c.muted }}>
-                  {cap.sub}
+                  <CapText text={cap.sub} />
                 </div>
               )}
             </div>
@@ -276,7 +309,7 @@ const ShotView: React.FC<{ shot: Shot; dur: number; chapter: string }> = ({ shot
           </AppWindow>
           {sh < 300 && (
             <div style={{ width: w, borderTop: '1px solid rgba(255,255,255,0.09)', paddingTop: 18, fontFamily: sans, fontSize: 18, color: c.muted, lineHeight: 1.5 }}>
-              Runs directly from the menu bar — no vault unlock needed.
+              Works while your vault stays locked. Clipboard auto-clears in 30 seconds.
             </div>
           )}
         </div>
@@ -321,11 +354,11 @@ const ShotView: React.FC<{ shot: Shot; dur: number; chapter: string }> = ({ shot
           }}
         >
           <div style={{ fontFamily: sans, fontSize: 30, fontWeight: 700, letterSpacing: '-0.025em', color: c.text, whiteSpace: 'nowrap' }}>
-            {cap.title}
+            <CapText text={cap.title} />
           </div>
           {cap.sub && (
             <div style={{ fontFamily: sans, fontSize: 21, color: c.muted, textAlign: 'right' }}>
-              {cap.sub}
+              <CapText text={cap.sub} />
             </div>
           )}
         </div>
@@ -426,7 +459,7 @@ const Intro: React.FC = () => {
           <Glint a={16} b={60}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words text="A complete walkthrough" size={34} weight={500} color={c.muted} align="center" at={18} stagger={2} tracking={-0.015} />
+      <Words text="The password manager on your own server. Built for AI agents." size={34} weight={500} color={c.muted} align="center" at={18} stagger={2} tracking={-0.015} />
     </AbsoluteFill>
   )
 }
@@ -448,7 +481,7 @@ const End: React.FC = () => {
           <Glint a={18} b={64}>Pubkeychain</Glint>
         </div>
       </div>
-      <Words text="Get it on GitHub." size={46} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={12} stagger={3} tracking={-0.025} />
+      <Words text="Get it free on GitHub." size={46} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={12} stagger={3} tracking={-0.025} />
 
       <div
         style={{

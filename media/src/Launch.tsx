@@ -47,7 +47,7 @@ const BeatNum: React.FC<{ n: string; at?: number }> = ({ n, at = 0 }) => {
 /** Scene 1: Kinetic hook. */
 const Need: React.FC = () => (
   <Center>
-    <Words text="Your agents need secrets." size={124} align="center" accent={{ secrets: c.lime }} stagger={4} at={4} out={need - 14} />
+    <Words text="Your coding agents need secrets." size={112} align="center" accent={{ secrets: c.lime }} stagger={4} at={4} out={need - 14} />
   </Center>
 )
 
@@ -60,7 +60,7 @@ const Flurry: React.FC = () => {
   return (
     <AbsoluteFill>
       <Center style={{ top: -320 }}>
-        <Words text="API keys. Tokens. Two-factor codes." size={58} weight={600} color={c.muted} align="center" at={2} stagger={3} out={flurry - 14} />
+        <Words text="Passwords. API keys. SSH. 2FA." size={58} weight={600} color={c.muted} align="center" at={2} stagger={3} out={flurry - 14} />
       </Center>
       {SECRETS.map((s, i) => {
         const col = i % 4
@@ -90,15 +90,15 @@ const Flurry: React.FC = () => {
   )
 }
 
-/** Scene 3: Redaction wipe — connected flow from the credential flurry. */
+/** Scene 3: Redaction wipe — triggers right as "never" lands so viewers watch the ghp_ token get scrubbed. */
 const Never: React.FC = () => {
   const f = useCurrentFrame()
-  const bar = interpolate(f, [54, 72], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
-  const swapped = f > 66
+  const bar = interpolate(f, [38, 56], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
+  const swapped = f > 48
   const out = fade(f, never - 14, never)
   return (
     <Center style={{ gap: 60, opacity: 1 - out, transform: `translateY(${out * -14}px)` }}>
-      <Words text="But they should never see them." size={102} align="center" accent={{ never: c.lime }} stagger={4} at={2} />
+      <Words text="But they should never read a single one." size={92} align="center" accent={{ never: c.lime }} stagger={3} at={2} />
       <div
         style={{
           fontFamily: mono,
@@ -107,8 +107,8 @@ const Never: React.FC = () => {
           borderRadius: 16,
           background: '#111310',
           border: '1px solid rgba(255,255,255,0.14)',
-          opacity: fade(f, 18, 30),
-          transform: `translateY(${(1 - fade(f, 18, 30)) * 24}px)`,
+          opacity: fade(f, 12, 24),
+          transform: `translateY(${(1 - fade(f, 12, 24)) * 24}px)`,
           display: 'flex',
           gap: 20,
           minWidth: 1020,
@@ -117,9 +117,9 @@ const Never: React.FC = () => {
         <span style={{ color: c.lime }}>$</span>
         <span style={{ color: c.text }}>pkc run -- curl api.github.com</span>
       </div>
-      <div style={{ position: 'relative', fontFamily: mono, fontSize: 38, height: 48, opacity: fade(f, 28, 38) }}>
+      <div style={{ position: 'relative', fontFamily: mono, fontSize: 38, height: 48, opacity: fade(f, 20, 30) }}>
         <span style={{ color: swapped ? c.lime : '#fca5a5', fontWeight: swapped ? 600 : 400 }}>
-          {swapped ? 'Authorization: token [redacted by pkc]' : <Scramble text="Authorization: token ghp_7Hq2kV9xLm0Rt" at={30} dur={22} seed="gh" />}
+          {swapped ? 'Authorization: token [redacted by pkc]' : <Scramble text="Authorization: token ghp_7Hq2kV9xLm0Rt" at={20} dur={16} seed="gh" />}
         </span>
         <div
           style={{
@@ -130,7 +130,7 @@ const Never: React.FC = () => {
             width: `calc(${bar * 100}% + 28px)`,
             background: c.lime,
             borderRadius: 8,
-            opacity: bar < 1 ? 1 : fade(f, 72, 82, 1, 0),
+            opacity: bar < 1 ? 1 : fade(f, 56, 66, 1, 0),
           }}
         />
       </div>
@@ -168,23 +168,22 @@ const Tease: React.FC = () => {
   )
 }
 
-/** Scene 5: Cohesive "KeePass meets Pubky" lockup (Inter sans throughout, Pubky in lime) -> Pubkeychain. */
+/** Scene 5: Ownership punchline ("Your passwords." + "Your own server.") -> Pubkeychain lockup. */
 const Punchline: React.FC = () => {
   const f = useCurrentFrame()
   const { fps } = useVideoConfig()
   const inL = spring({ frame: f - 4, fps, config: { damping: 18, mass: 0.7 } })
-  const inR = spring({ frame: f - 10, fps, config: { damping: 18, mass: 0.7 } })
-  const meets = spring({ frame: f - 16, fps, config: { damping: 20, mass: 0.6 } })
-  const lift = interpolate(f, [62, 82], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
-  const brand = spring({ frame: f - 74, fps, config: { damping: 22, mass: 0.8 } })
+  const inR = spring({ frame: f - 14, fps, config: { damping: 18, mass: 0.7 } })
+  const lift = interpolate(f, [62, 84], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: ease })
+  const brand = spring({ frame: f - 76, fps, config: { damping: 22, mass: 0.8 } })
   const out = fade(f, punch - 14, punch)
 
   return (
     <AbsoluteFill style={{ opacity: 1 - out }}>
       <Center
         style={{
-          transform: `translateY(${lift * -158}px) scale(${1 - lift * 0.36})`,
-          opacity: 1 - lift * 0.12,
+          transform: `translateY(${lift * -170}px) scale(${1 - lift * 0.38})`,
+          opacity: 1 - lift * 0.14,
         }}
       >
         <div
@@ -193,39 +192,26 @@ const Punchline: React.FC = () => {
             alignItems: 'baseline',
             gap: 28,
             fontFamily: sans,
-            fontSize: 118,
+            fontSize: 104,
             letterSpacing: '-0.045em',
-            lineHeight: 1,
+            lineHeight: 1.04,
           }}
         >
-          <span style={{ fontWeight: 800, color: c.text, transform: `translateX(${(1 - inL) * -760}px)` }}>KeePass</span>
-          <span
-            style={{
-              fontFamily: sans,
-              fontWeight: 500,
-              fontSize: 96,
-              letterSpacing: '-0.03em',
-              color: c.muted,
-              opacity: meets,
-              transform: `translateY(${(1 - meets) * 14}px)`,
-            }}
-          >
-            meets
-          </span>
-          <span style={{ fontWeight: 800, color: c.pubky, transform: `translateX(${(1 - inR) * 760}px)` }}>Pubky</span>
+          <span style={{ fontWeight: 800, color: c.text, transform: `translateX(${(1 - inL) * -680}px)` }}>Your passwords.</span>
+          <span style={{ fontWeight: 800, color: c.lime, transform: `translateX(${(1 - inR) * 680}px)` }}>Your own server.</span>
         </div>
       </Center>
 
       <Center style={{ gap: 32, top: 100, opacity: brand, transform: `translateY(${(1 - brand) * 48}px)` }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
-          <Logo size={136} draw={interpolate(f, [74, 110], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })} />
+          <Logo size={136} draw={interpolate(f, [76, 114], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })} />
           <div style={{ fontFamily: sans, fontWeight: 800, fontSize: 138, letterSpacing: '-0.05em', lineHeight: 1 }}>
-            <Glint a={96} b={144}>Pubkeychain</Glint>
+            <Glint a={98} b={148}>Pubkeychain</Glint>
           </div>
         </div>
         <Words
-          text="Synced over Pubky. Built for AI."
-          size={42}
+          text="The password manager on your own server. Built for AI agents."
+          size={40}
           weight={500}
           color={c.muted}
           align="center"
@@ -256,48 +242,48 @@ const BEATS: Beat[] = [
   {
     id: '01',
     n: '1',
-    kicker: 'Own your backup',
-    title: 'Synced over Pubky',
-    accent: { Pubky: c.lime },
-    body: 'Encrypted end-to-end on your Pubky homeserver, signed in with Pubky Ring. No cloud lock-in.',
+    kicker: 'No cloud landlord',
+    title: 'Sync to your own server',
+    accent: { own: c.lime },
+    body: 'End-to-end encrypted backup over Pubky with zero subscription lock-in. Pair any laptop with a quick phone scan.',
     src: '01-ring',
-    from: 5.5,
-    rate: 1.15,
+    from: 2.8,
+    rate: 1.0,
     size: [680, 800],
   },
   {
     id: '02',
     n: '2',
-    kicker: 'Built for AI',
-    title: 'Use keys, never expose them',
+    kicker: 'Safe for AI agents',
+    title: 'Access, never the password',
     accent: { never: c.lime },
-    body: 'CLI and MCP inject secrets inside the daemon, redact output, and write every call to the activity log.',
+    body: 'Claude Code, Codex, and Cursor run commands and grab 2FA via CLI or MCP. Secrets stay scrubbed and logged.',
     src: '07-agents',
     from: 0.1,
-    rate: 0.9,
+    rate: 0.85,
   },
   {
     id: '03',
     n: '3',
-    kicker: 'Open KeePass format',
-    title: 'Bring your own KeePass vault',
-    accent: { KeePass: c.lime },
-    body: 'Standard KDBX 4 encrypted with Argon2id. Open the same file in any KeePass client, or stay offline anytime.',
+    kicker: 'Open .kdbx format',
+    title: 'Standard KeePass, zero lock-in',
+    accent: { zero: c.lime },
+    body: 'Bring any .kdbx file and open it in KeePassXC or Strongbox anytime. Sync when you want, or stay 100% offline.',
     src: '02-import',
     from: 3.8,
-    rate: 1.2,
+    rate: 1.1,
     size: [680, 800],
   },
   {
     id: '04',
     n: '4',
-    kicker: 'Live 2FA and icons',
-    title: '2FA from any screenshot',
+    kicker: 'Fast everyday capture',
+    title: 'Screenshot straight to 2FA',
     accent: { '2FA': c.lime },
-    body: 'Scan your screen to automatically grab 2FA codes. Website icons travel inside your encrypted vault.',
+    body: 'Drop any uncropped QR screenshot to fill in live 2FA automatically. Website icons save encrypted inside your vault.',
     src: '06-new-entry',
     from: 1.0,
-    rate: 1.25,
+    rate: 1.1,
   },
 ]
 
@@ -391,16 +377,16 @@ const MenuBarBeat: React.FC = () => {
         }}
       >
         <BeatNum n="5" />
-        <Kicker at={4}>Menu bar</Kicker>
-        <Words text="Ready in your menu bar" size={66} accent={{ bar: c.lime }} at={6} stagger={2} tracking={-0.035} />
+        <Kicker at={4}>Always in reach</Kicker>
+        <Words text="Right in your menu bar" size={66} accent={{ menu: c.lime }} at={6} stagger={2} tracking={-0.035} />
         <div style={{ fontFamily: sans, fontSize: 27, lineHeight: 1.5, color: c.muted, opacity: fade(f, 16, 28) }}>
-          Mini mode for quick lookups and a standalone password generator at true native macOS size — even while locked.
+          Fold into compact mini mode with keyboard shortcuts, or generate a password without unlocking your vault.
         </div>
       </div>
 
       <div style={{ position: 'absolute', left: 820, top: 96, opacity: Math.min(1, miniIn * 1.4), transform: `translateY(${(1 - miniIn) * 22}px)` }}>
         <AppWindow width={420} height={780} radius={17}>
-          <Clip src="08-mini" from={0.2} rate={1.55} width={420} height={780} source={[420, 780]} />
+          <Clip src="08-mini" from={0.2} rate={1.25} width={420} height={780} source={[420, 780]} />
         </AppWindow>
       </div>
 
@@ -418,19 +404,19 @@ const MenuBarBeat: React.FC = () => {
         }}
       >
         <AppWindow width={380} height={250} radius={17}>
-          <Clip src="09-generator" from={0.2} rate={1.4} width={380} height={250} source={[380, 250]} />
+          <Clip src="09-generator" from={0.2} rate={1.15} width={380} height={250} source={[380, 250]} />
         </AppWindow>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20, paddingLeft: 4, opacity: fade(f, 22, 36) }}>
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.09)', paddingTop: 18 }}>
-            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>Standalone generator</div>
+            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>No unlock needed</div>
             <div style={{ fontFamily: sans, fontSize: 17, color: c.muted, marginTop: 4, lineHeight: 1.45 }}>
-              Open from the tray without unlocking your vault.
+              Grab a strong password straight from the menu bar.
             </div>
           </div>
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.09)', paddingTop: 18 }}>
-            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>30s auto-clear</div>
+            <div style={{ fontFamily: sans, fontSize: 20, fontWeight: 600, color: c.text }}>30s clipboard wipe</div>
             <div style={{ fontFamily: sans, fontSize: 17, color: c.muted, marginTop: 4, lineHeight: 1.45 }}>
-              Copied secrets clear automatically after 30 seconds.
+              Copied secrets clear themselves after 30 seconds.
             </div>
           </div>
         </div>
@@ -486,7 +472,7 @@ const Outro: React.FC = () => {
             <Glint a={18} b={64}>Pubkeychain</Glint>
           </div>
         </div>
-        <Words text="Get it on GitHub." size={46} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={12} stagger={3} tracking={-0.025} />
+        <Words text="Get it free on GitHub." size={46} weight={600} color={c.text} accent={{ GitHub: c.lime }} align="center" at={12} stagger={3} tracking={-0.025} />
 
         <div
           style={{
@@ -527,6 +513,7 @@ const Outro: React.FC = () => {
           <span>Linux</span>
           <span>CLI</span>
           <span>MCP</span>
+          <span>MIT</span>
         </div>
       </Center>
     </AbsoluteFill>
@@ -543,7 +530,7 @@ const CUES: Cue[] = checkCues(
     { id: 'launch-flurry', at: AT.flurry + 4 },
     { id: 'launch-never', at: AT.never + 6 },
     { id: 'launch-meets', at: AT.punch + 6 },
-    { id: 'launch-brand', at: AT.punch + 62 },
+    { id: 'launch-brand', at: AT.punch + 68 },
     ...BEATS.map((b, i) => ({ id: `launch-${b.id}`, at: FEATURES_AT + i * BEAT + 6 })),
     { id: 'launch-05', at: FEATURES_AT + BEATS.length * BEAT + 6 },
     { id: 'launch-outro', at: OUTRO_AT + 12 },
@@ -553,8 +540,8 @@ const CUES: Cue[] = checkCues(
 
 const HITS: Hit[] = [
   ...SECRETS.map((_, i) => ({ name: 'tick' as const, at: AT.flurry + 5 + i * 3, volume: 0.2 })),
-  { name: 'whoosh', at: AT.never + 50, volume: 0.34 },
-  { name: 'tick', at: AT.never + 66, volume: 0.38 },
+  { name: 'whoosh', at: AT.never + 34, volume: 0.34 },
+  { name: 'tick', at: AT.never + 48, volume: 0.38 },
   ...FLASHES.map((_, i) => ({ name: 'hit' as const, at: AT.tease + i * 17, volume: 0.52 })),
   { name: 'impact', at: AT.punch + 10, volume: 0.78 },
   { name: 'shimmer', at: AT.punch + 84, volume: 0.42 },
