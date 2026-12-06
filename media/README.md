@@ -13,4 +13,4 @@ pnpm -C media launch && pnpm -C media walkthrough                               
 pnpm -C media hero && pnpm -C media social                                         # assets/hero.webp and media/out/social/
 ```
 
-Pass `--av1 <path>` and/or `--share <path>` to `node media/render.mjs` to also emit a 4K 10-bit AV1 web file and a 1080p 8-bit H.264 share cut.
+Pass `--website <path>` and/or `--share <path>` to `node media/render.mjs` to also emit a 4K 10-bit AV1 website file and a 1080p 8-bit H.264 share cut.
