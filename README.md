@@ -1,5 +1,8 @@
 # pubkeychain (`pkc`)
 
+> [!NOTE]
+> **Archived.** This repository was the original prototype that started the idea and is kept here for history. Active work has moved on and will return stronger under a new name — stay tuned.
+
 <p align="center"><img src="assets/hero.webp" alt="Pubkeychain in mini mode: the entry list, an entry with its live one-time code, and the Agents page" width="412"></p>
 
 An open-source KeePass password manager you sync to your own server over [Pubky](https://pubky.org) (or keep strictly offline), built so AI agents can use secrets without ever reading a password. More at [ovitrif.com/apps/pubkeychain](https://ovitrif.com/apps/pubkeychain/).
